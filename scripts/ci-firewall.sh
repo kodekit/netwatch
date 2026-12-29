@@ -50,7 +50,9 @@ sleep 5; shot f1-approval
 limit 10 systemextensionsctl list
 # Stands in for the switch in System Settings.
 sudo plutil -replace extensions.0.state -string activated_enabled $EXTENSIONS
-sudo pkill -9 -x sysextd; sleep 3
+# An unknown boot identifier makes the daemon register enabled extensions, as it does after a restart.
+sudo plutil -replace bootUUID -string "$(uuidgen)" $EXTENSIONS
+sudo pkill -9 -x sysextd; sleep 1; limit 10 systemextensionsctl list >/dev/null; sleep 5; sudo launchctl list | grep -i netwatch
 sudo plutil -extract extensions.0.state raw $EXTENSIONS
 limit 10 systemextensionsctl list
 quit; preferences "$SETUP"; start Map 8
