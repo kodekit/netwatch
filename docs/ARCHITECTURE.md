@@ -29,7 +29,9 @@ TCP has a recognisable first packet (SYN without ACK), so the rest of the connec
 
 **How `pf` recognises a released packet.** TCP carries the flags SYN and ECE without CWR, which no system sends and which receivers treat as a plain SYN. Released connections therefore do not use ECN. UDP over IPv4 carries a type of service that `pf` can match. `pf` has no equivalent for IPv6, so each UDP conversation there gets a rule of its own for ten seconds, in the anchor `com.apple/netwatch/openings`. That takes about 30 ms once per conversation.
 
-**IPv6 refusals.** macOS accepts an incoming IPv6 packet only on the interface that has its address, so the tunnel cannot answer in a server's name as it does for IPv4. The Mac sends itself an ICMPv6 "port unreachable" instead. For the same reason an allowed incoming IPv6 connection starts with the caller's second attempt, about a second later.
+**IPv6 refusals.** macOS accepts an incoming IPv6 packet only on the interface that has its address, so the tunnel cannot answer in a server's name as it does for IPv4. The Mac sends itself an ICMPv6 "port unreachable" instead.
+
+**Incoming connections.** A call handed over from the tunnel would be answered into the tunnel. An allowed call therefore gets a ten-second rule in the same anchor, and starts with the caller's second attempt about a second later. Calls to closed ports get no answer.
 
 **Nothing in `/etc` changes.** macOS's own `pf.conf` evaluates every anchor below `com.apple`, so the rules live in `com.apple/netwatch`. The helper checks every 10 seconds that they are still in place and tells the app if other software has replaced the main rules.
 

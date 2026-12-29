@@ -89,8 +89,9 @@ final class Firewall: @unchecked Sendable {
     private func decide(_ key: Key) {
         let pid = nw_socket_owner(key.transport == .tcp ? IPPROTO_TCP : IPPROTO_UDP, key.localPort, key.remotePort)
         if key.isIncoming && pid < 0 {
-            // Nothing listens on that port, so macOS turns the caller away by itself.
-            return accept(lock.withLock { waiting.removeValue(forKey: key)?.packets ?? [] })
+            // Nothing listens on that port. Not answering is enough, and not worth reporting.
+            lock.withLock { _ = waiting.removeValue(forKey: key) }
+            return
         }
         let app = resolver.validatedIdentity(pid: pid)
         var connection = Connection(
@@ -133,7 +134,7 @@ final class Firewall: @unchecked Sendable {
             return waiting.removeValue(forKey: key)?.packets ?? []
         }
         switch (allow, key.isIncoming) {
-        case (true, true): accept(packets)
+        case (true, true): packets.first.map(accept)
         case (true, false): release(packets)
         case (false, false): packets.forEach(tunnel.refuse)
         case (false, true): break // Say nothing to the other side.
@@ -147,11 +148,11 @@ final class Firewall: @unchecked Sendable {
         openings.add(PacketFilterRules.opening(tuple, isIncoming: false)) { [tunnel] in packets.forEach(tunnel.release) }
     }
 
-    private func accept(_ packets: [Packet]) {
-        guard let first = packets.first, !first.isIPv4 else { return packets.forEach { tunnel.deliver($0.bytes) } }
-        let tuple = ConnectionTuple(transport: first.transport, local: first.destination, localPort: first.destinationPort,
-                                    remote: first.source, remotePort: first.sourcePort)
-        // The packet itself cannot be handed over, see `Packet.refusalIPv6`. The caller repeats it after a second.
+    /// Handing the packet over from the tunnel would make macOS answer into the tunnel.
+    /// The caller repeats it after a second, and the opening lets that one through.
+    private func accept(_ packet: Packet) {
+        let tuple = ConnectionTuple(transport: packet.transport, local: packet.destination, localPort: packet.destinationPort,
+                                    remote: packet.source, remotePort: packet.sourcePort)
         openings.add(PacketFilterRules.opening(tuple, isIncoming: true)) {}
     }
 

@@ -54,15 +54,14 @@ final class Tunnel: Sendable {
 
     /// Tells the app that its connection was refused.
     func refuse(_ packet: Packet) {
-        guard !packet.isIPv4 else { return deliver(packet.refusal()) }
+        guard !packet.isIPv4 else {
+            // Handed to this Mac as if the other side had sent it.
+            let framed = [0, 0, 0, UInt8(AF_INET)] + packet.refusal()
+            _ = framed.withUnsafeBytes { Darwin.write(descriptor, $0.baseAddress, $0.count) }
+            return
+        }
         let own = Array(packet.addressBytes[..<16]), message = packet.refusalIPv6
         nw_send_ipv6(own, own, IPPROTO_ICMPV6, message, Int32(message.count))
-    }
-
-    /// Hands an IPv4 packet to this Mac as if it had just arrived.
-    func deliver(_ packet: [UInt8]) {
-        let framed = [0, 0, 0, UInt8(AF_INET)] + packet
-        _ = framed.withUnsafeBytes { Darwin.write(descriptor, $0.baseAddress, $0.count) }
     }
 }
 
