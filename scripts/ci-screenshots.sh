@@ -84,7 +84,10 @@ done
 # From monitoring only to the firewall: the mode menu, then Turn On, which must ask for the password.
 click 75 -36 || true; capture 2-mode-menu 1
 osascript -e 'tell application "System Events" to key code 53' || true
-click 289 -29 || true; sleep 4; capture 2-turn-on 0
+click 289 -29 || true; sleep 4
+# If the menu was still open, that click only closed it.
+pgrep -f 'administrator privileges' >/dev/null || { click 289 -29 || true; sleep 4; }
+capture 2-turn-on 0
 check "Turn On asks for the password" pgrep -f 'administrator privileges'
 pkill -f 'administrator privileges' || true; capture 2-turn-on-cancelled 4
 quit

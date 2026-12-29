@@ -191,6 +191,20 @@ echo "== log"
 limit 30 log show --last 4m --style compact --predicate "subsystem BEGINSWITH '$DOMAIN'" | tail -25 | cut -c1-250
 sort "$T/peer.log" | uniq -c | sort -rn | head
 
+echo "== crashes"
+CRASHES=$(sudo find ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports -name '*etwatch*.ips' -o -name 'NetWatch*.ips' 2>/dev/null)
+if [[ -z $CRASHES ]]; then pass "nothing crashed"; else miss "nothing crashed"; fi
+while read -r report; do
+  [[ -n $report ]] && sudo cat "$report" | python3 -c '
+import json, sys
+sys.stdin.readline()
+report = json.load(sys.stdin)
+print(report["procName"], report["captureTime"], report["exception"].get("type"), report.get("asi"))
+thread = next(thread for thread in report["threads"] if thread.get("triggered"))
+print("queue", thread.get("queue"))
+for frame in thread["frames"][:14]: print("  ", report["usedImages"][frame["imageIndex"]].get("name"), frame.get("symbol"))'
+done <<< "$CRASHES"
+
 echo "== remove"
 sudo $APP/Contents/Resources/helper.sh remove
 expect "rules are gone" ^$ sudo sh -c 'pfctl -a com.apple/netwatch -s rules 2>/dev/null; ls /Library/PrivilegedHelperTools | grep netwatch'
