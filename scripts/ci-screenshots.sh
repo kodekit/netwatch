@@ -41,6 +41,13 @@ trap 'kill $TRAFFIC 2>/dev/null || true' EXIT
 launch Map; capture 1-live-map 30
 echo "== resources while showing the live map"
 ps -axo pid,ppid,%cpu,rss,time,comm | grep -E 'NetWatch|nettop|WebContent|WebKit' | grep -v grep | tee $OUT/resources.txt
+# Processor time used over ten seconds, window visible and then closed.
+cpu() { local a b; a=$(seconds); sleep 10; b=$(seconds); echo "$1: $(echo "($b - $a) * 10" | bc)% of one core" | tee -a $OUT/resources.txt; }
+seconds() { ps -o time= -p "$PID" | awk -F: '{print $1 * 60 + $2}'; }
+cpu "NetWatch, map visible"
+sample "$PID" 5 -file $OUT/sample.txt >/dev/null 2>&1 || true
+osascript -e 'tell application "System Events" to keystroke "w" using command down' || true
+sleep 3; cpu "NetWatch, window closed"
 quit
 launch Connections; capture 2-live-connections 12; quit
 kill $TRAFFIC 2>/dev/null || true

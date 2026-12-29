@@ -67,11 +67,12 @@ actor ActivityPipeline {
     }
 
     /// New, changed and closed flows from the filter.
-    func ingest(reports: [Connection]) async throws {
+    /// `isBaseline` lists connections whose traffic is already in the history.
+    func ingest(reports: [Connection], isBaseline: Bool = false) async throws {
         let ids = reports.map(\.id)
         let previous = tracker.connections
         let important = reports.filter { !$0.isOpen || previous[$0.id]?.decision != $0.decision }.map(\.id)
-        try await save(changed: ids, important: important, deltas: tracker.apply(reports), at: .now)
+        try await save(changed: ids, important: important, deltas: tracker.apply(reports, isBaseline: isBaseline), at: .now)
     }
 
     func setHost(_ host: String, for address: IPAddress) {

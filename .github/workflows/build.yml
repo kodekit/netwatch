@@ -29,6 +29,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
+      - run: system_profiler SPDisplaysDataType | head -12
       - name: Build app
         run: scripts/build.sh
         timeout-minutes: 10
@@ -56,3 +57,39 @@ jobs:
         with:
           name: NetWatch-intel
           path: NetWatch-intel.zip
+
+  # The Intel runner has no usable graphics processor, so WebKit cannot draw the map there.
+  # This job runs the same Intel app through Rosetta on a runner that has one.
+  map:
+    name: Map with graphics (Rosetta)
+    needs: app
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          name: NetWatch-intel
+      - name: Unpack
+        run: |
+          system_profiler SPDisplaysDataType | head -12
+          arch -x86_64 /usr/bin/true || softwareupdate --install-rosetta --agree-to-license
+          mkdir dist && ditto -x -k NetWatch-intel.zip dist
+      - name: Run and capture screenshots
+        run: scripts/ci-screenshots.sh
+        timeout-minutes: 6
+      # Development branches also print small copies to the log, for reviewers without artifact access.
+      - name: Print screenshots
+        if: always() && startsWith(github.ref_name, 'claude/')
+        run: |
+          mkdir -p small
+          for f in screenshots/*.png; do
+            sips -s format jpeg -s formatOptions 80 --resampleWidth 1600 "$f" --out "small/$(basename "$f" .png).jpg" >/dev/null
+          done
+          cp screenshots/*.txt screenshots/*.log small/ 2>/dev/null || true
+          echo "BEGIN-ARCHIVE"; tar czf - small | base64 -b 4000; echo "END-ARCHIVE"
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: screenshots-map
+          path: screenshots

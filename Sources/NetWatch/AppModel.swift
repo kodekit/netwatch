@@ -140,7 +140,7 @@ final class AppModel {
     func start() async {
         await attempt {
             if isSample {
-                try await pipeline.ingest(reports: SampleData.load(into: store, locator: locator))
+                try await pipeline.ingest(reports: SampleData.load(into: store, locator: locator), isBaseline: true)
             }
             rules = try await store.rules()
             removeExpiredRules()
