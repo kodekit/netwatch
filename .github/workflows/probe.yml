@@ -7,5 +7,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v6
-      - run: sudo python3 -u prototype/ipv6.py
+      - run: |
+          sudo ifconfig en0 inet6 fd88::1 prefixlen 64 alias; sleep 2
+          clang -Wno-everything -o /tmp/owner prototype/owner.c Sources/NetWatchSystem/NetWatchSystem.c && sudo /tmp/owner
         timeout-minutes: 2

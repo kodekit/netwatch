@@ -32,7 +32,8 @@ public final class AppResolver: @unchecked Sendable {
 
     /// Identity for a process the firewall decides about. The running process itself is validated, so its key can be trusted.
     public func validatedIdentity(pid: Int32) -> AppIdentity {
-        guard pid > 0, let path = Self.executablePath(pid: pid) else { return .unknown }
+        guard pid > 0 else { return .unknown }
+        guard let path = Self.executablePath(pid: pid) else { return Self.unverified(pid: pid) }
         // Process ids are reused, so the start time is part of the key.
         var info = proc_bsdinfo()
         proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, Int32(MemoryLayout<proc_bsdinfo>.size))
@@ -91,6 +92,16 @@ public final class AppResolver: @unchecked Sendable {
         var buffer = [UInt8](repeating: 0, count: 4 * Int(MAXPATHLEN))
         let length = proc_pidpath(pid, &buffer, UInt32(buffer.count))
         return length > 0 ? String(decoding: buffer.prefix(Int(length)), as: UTF8.self) : nil
+    }
+
+    /// A program whose file was moved or deleted while it runs, for example by its own updater.
+    /// Nothing proves its name, so a rule for it never applies to the program it claims to be.
+    private static func unverified(pid: Int32) -> AppIdentity {
+        var buffer = [UInt8](repeating: 0, count: 2 * Int(MAXCOMLEN) + 1)
+        let length = proc_name(pid, &buffer, UInt32(buffer.count))
+        guard length > 0 else { return .unknown }
+        let name = String(decoding: buffer.prefix(Int(length)), as: UTF8.self)
+        return AppIdentity(key: "unverified:\(name)", name: "\(name) (unverified)", path: "")
     }
 
     // MARK: - Code signing

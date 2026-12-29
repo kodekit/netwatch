@@ -30,25 +30,15 @@ rule() { # app key or "", action, destination JSON
 start() { open $APP --args -page "$1" -ApplePersistenceIgnoreState YES; sleep "$2"; }
 quit() { pkill -x NetWatch; while pgrep -qx NetWatch; do sleep 0.2; done; }
 answer() { # Allow or Block, in the question panel
-  limit 15 osascript -e "tell application \"System Events\" to tell process \"NetWatch\"
-    repeat with w in windows
-      repeat with g in groups of w
-        repeat with b in buttons of g
-          if name of b is \"$1\" or description of b is \"$1\" then
-            click b
-            return \"clicked $1\"
-          end if
-        end repeat
-      end repeat
-    end repeat
-    return \"no $1 button: \" & ((entire contents of window 1) as text)
-  end tell"
+  limit 15 osascript -l JavaScript scripts/click.js 3 $([[ $1 == Allow ]] && echo -47 || echo -113) -29
 }
 
 for name in allowme blockme askme stayer listener; do clang -Wno-everything -o "$T/$name" Tests/Firewall/client.c || exit 1; done
 swiftc -o "$T/modern" Tests/Firewall/modern.swift && cp "$T/modern" "$T/modernblock" || exit 1
 ditto dist/NetWatch.app $APP
 sudo python3 Tests/Firewall/peer.py 7001 > "$T/peer.log" 2>&1 &
+# Refusals travel through this Mac's own address, which must be on an ordinary interface. Nobody answers at fd88::2.
+sudo ifconfig "$(route -n get default | awk '/interface/{print $2}')" inet6 fd88::1 prefixlen 64 alias
 sleep 2
 
 echo "== learn what this machine itself needs"
@@ -81,9 +71,9 @@ expect "blocked TCP" refused "$T/blockme" tcp 1.1.1.1 443
 expect "allowed UDP" ^answered "$T/allowme" udp 1.1.1.1 53
 expect "blocked UDP" refused "$T/blockme" udp 1.1.1.1 53
 expect "allowed IPv6 TCP" ^connected "$T/allowme" tcp fd66::2 80
-expect "blocked IPv6 TCP" refused "$T/blockme" tcp fd66::2 80
+expect "blocked IPv6 TCP" refused "$T/blockme" tcp fd88::2 80
 expect "allowed IPv6 UDP" ^answered "$T/allowme" udp fd66::2 53
-expect "blocked IPv6 UDP" refused "$T/blockme" udp fd66::2 53
+expect "blocked IPv6 UDP" refused "$T/blockme" udp fd88::2 53
 expect "allowed Network.framework" ^connected "$T/modern" tcp 1.1.1.1 443
 expect "blocked Network.framework" refused "$T/modernblock" tcp 1.1.1.1 443
 expect "allowed QUIC" ^connected "$T/modern" quic cloudflare-quic.com 443
@@ -100,6 +90,8 @@ done
 speed "with the firewall"
 
 echo "== ask"
+# First answer what the machine itself asked, so that the next question is ours.
+for _ in 1 2 3 4 5 6; do [[ $(answer Allow) == clicked* ]] || break; sleep 1; done
 for choice in Allow Block; do
   [[ $choice == Block ]] && { cp "$T/askme" "$T/askme2"; NAME=askme2; WANT=refused; } || { NAME=askme; WANT=^connected; }
   "$T/$NAME" tcp 1.1.1.1 443 > "$T/$NAME.log" 2>&1 &

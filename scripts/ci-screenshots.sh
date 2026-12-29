@@ -51,20 +51,7 @@ sleep 3; cpu "NetWatch, window closed"
 quit
 launch Connections; capture 2-live-connections 12
 # The rule switch: a click saves a rule, a second click removes it.
-click() { # x and y from the window's top left corner; a real mouse click
-  perl -e 'alarm shift; exec @ARGV' 20 osascript -l JavaScript - "$1" "$2" <<'SCRIPT'
-function run([x, y]) {
-  ObjC.import("CoreGraphics");
-  const [left, top] = Application("System Events").processes.byName("NetWatch").windows[0].position();
-  const point = { x: left + Number(x), y: top + Number(y) };
-  for (const type of [$.kCGEventMouseMoved, $.kCGEventLeftMouseDown, $.kCGEventLeftMouseUp]) {
-    $.CGEventPost($.kCGHIDEventTap, $.CGEventCreateMouseEvent($(), type, point, $.kCGMouseButtonLeft));
-    delay(0.2);
-  }
-  return `clicked ${point.x}, ${point.y}`;
-}
-SCRIPT
-}
+click() { perl -e 'alarm shift; exec @ARGV' 20 osascript -l JavaScript scripts/click.js 0 "$@"; }
 rules() { sqlite3 "$DB" "SELECT COUNT(*) FROM rules"; }
 for wanted in 1 0; do
   click 286 147 || true; sleep 2 # the switch of the first app

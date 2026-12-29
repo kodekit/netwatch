@@ -4,7 +4,8 @@ import Foundation
 ///
 /// `key` is what rules match on. It is derived from the code signature, so a different program
 /// cannot inherit a rule by reusing a name or bundle identifier:
-///   `apple/<signing id>`, `<team id>/<signing id>`, or `path:<executable>` when unsigned.
+///   `apple/<signing id>`, `<team id>/<signing id>`, `path:<executable>` when unsigned,
+///   or `unverified:<process name>` when its file is gone.
 public struct AppIdentity: Codable, Hashable, Sendable {
     public var key: String
     public var name: String
