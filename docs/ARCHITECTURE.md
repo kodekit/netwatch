@@ -1,50 +1,75 @@
 # Architecture
 
 ```
-monitor-only:  nettop ──► NettopParser ─┐
-                                        ├─► ActivityPipeline ─► Store (SQLite) ─► AppModel ─► SwiftUI + map
-firewall:      FilterDataProvider ─XPC──┘        (actor)
-                     ▲
-                     └── FirewallPolicy (rules, mode, default) ── XPC ── AppModel
+nettop ──► NettopParser ──► ActivityPipeline ──► Store (SQLite) ──► AppModel ──► SwiftUI + map
+                                   ▲                                    │
+                                   │ decisions, questions      policy, answers
+                                   └──────────── XPC ───────────────────┘
+                                                  │
+app ──first packet──► pf ──route-to──► utun ──► NetWatchHelper (root) ──released──► network
+app ◄═══════════ everything after the first packet, untouched ═══════════════════► network
 ```
 
 | Target | Role |
 |---|---|
-| `NetWatchCore` | Rules, address and database parsing, GeoIP, storage. No UI. Unit tested. |
-| `NetWatchFilter` | System extension. Gives a verdict per flow, holds flows for "Ask", reports to the app. |
+| `NetWatchCore` | Rules, packets, DNS and database parsing, GeoIP, storage. No UI. Unit tested. |
+| `NetWatchSystem` | C wrappers for macOS calls Swift cannot import: utun, raw sockets, libproc, BPF. |
+| `NetWatchHelper` | Root helper. Decides about each new connection, holds it for "Ask", reports to the app. |
 | `NetWatch` | SwiftUI app. `ActivityPipeline` does the work off the main thread; `AppModel` publishes results. |
+
+## The firewall
+
+Apple's content filter API needs a paid developer account ([Apple DTS](https://developer.apple.com/forums/thread/825136)), so NetWatch uses parts of macOS that any administrator can use.
+
+1. The packet filter, `pf`, sends the first packet of every new connection to a private `utun` interface instead of the network. The rules are in `PacketFilterRules`.
+2. The helper reads it, finds the process that owns the port, validates its code signature and evaluates the rules.
+3. **Allow**: the same packet is sent on with a mark that `pf` lets through. **Block**: the app gets the answer a closed port would give. **Ask**: the packet waits.
+
+TCP has a recognisable first packet (SYN without ACK), so the rest of the connection never touches the helper or a `pf` state. UDP has none, so releasing a packet creates a `pf` state that the following ones match.
+
+**Nothing in `/etc` changes.** macOS's own `pf.conf` evaluates every anchor below `com.apple`, so the rules live in `com.apple/netwatch`. The helper checks every 10 seconds that they are still in place and tells the app if other software has replaced the main rules.
+
+**Failing open or closed.** In monitor mode or while paused the rules are removed and connections do not touch the helper. A missing or unreadable policy means monitor mode. If the helper crashes, new connections wait until launchd restarts it a few seconds later.
+
+**Who may control it.** `helper.sh` records the code signature requirement of the app that installs it, in a file only root can write. For an ad-hoc signed app that is its exact hash, so a changed copy is refused until it is installed again.
+
+**What it is not.** NetWatch controls ordinary software. A program written to evade it could mark its own packets, and anything running as root can remove the rules.
 
 ## Decisions
 
-**One filter provider, not two.** `NEFilterControlProvider` is marked unavailable on macOS in the SDK, and [Apple DTS confirms](https://developer.apple.com/forums/thread/760286) that macOS has a single filter provider. The extension therefore evaluates rules, records decisions and talks to the app over XPC.
+**Ask holds the connection.** The app keeps retrying the first packet by itself while the question is open. If NetWatch is closed there is nobody to ask, so the connection is blocked and logged.
 
-**Ask holds the flow.** `pauseVerdict` and `resumeFlow(_:with:)` let a flow wait for the user. The SDK header states that TCP can wait indefinitely and UDP is dropped after 10 seconds, so NetWatch answers at 45 and 9 seconds. If the app is closed there is nobody to ask, so the flow is blocked and logged.
-
-**Rules follow code signatures.** The key is `apple/<id>`, `<team>/<id>`, or the path for unsigned programs. In the filter the running process is validated through its audit token. Helpers count as their app only when the signer matches.
+**Rules follow code signatures.** The key is `apple/<id>`, `<team>/<id>`, or the path for unsigned programs. The helper validates the running process. Helpers of an app count as that app only when the signer matches.
 
 **Rule order.** Destination weighs 8, app 4, port 2, protocol or direction 1. The highest total wins, Block wins a tie. This gives app + destination + port, app + destination, destination, app + port, app, then the default.
 
-**Failing open or closed.** A missing or unreadable policy means monitor mode. If the extension crashes, [macOS drops new flows](https://developer.apple.com/forums/thread/850772) until it restarts.
-
-**nettop for monitoring.** It is the only documented, unprivileged source of per-connection byte counts for every process. It runs once per sample, every 2 seconds while the dashboard is on screen and every 5 otherwise. A run costs about 30 ms of CPU time. Its continuous mode costs the same but spins when its input ends and outlives a killed parent.
+**nettop for traffic volumes.** It is the only documented, unprivileged source of per-connection byte counts for every process. It runs once per sample, every 2 seconds while the dashboard is on screen and every 5 otherwise. A run costs about 30 ms of CPU time. Its continuous mode costs the same but spins when its input ends and outlives a killed parent. The helper adds decisions to these samples, matched by `Connection.id`.
 
 **SwiftPM and a script, no Xcode project.** `scripts/build.sh` assembles the bundle, so there is no generated project file to keep in step.
 
 ## Storage
 
-`~/Library/Application Support/NetWatch/netwatch.sqlite`. Traffic is summed into two-minute buckets; the event log holds at most 100,000 entries. Schema changes are appended to `Store.migrations`. The extension keeps its own copy of the policy so that rules apply before login.
+`~/Library/Application Support/NetWatch/netwatch.sqlite`. Traffic is summed into two-minute buckets; the event log holds at most 100,000 entries. Schema changes are appended to `Store.migrations`. The helper keeps its own copy of the policy in `/Library/Application Support/NetWatch` so that rules apply before login.
+
+## Tests
+
+- `swift test`: rules, packets, checksums, DNS, parsing, GeoIP.
+- `scripts/ci-firewall.sh`: installs the helper on a disposable CI Mac and checks live connections over IPv4, IPv6, UDP, QUIC and Network.framework, incoming calls, questions, crashes and removal.
+- `scripts/ci-screenshots.sh`: records real traffic and captures each view.
 
 ## Extending
 
 - **Another activity source**: produce `[Connection]` and pass it to `ActivityPipeline.ingest(reports:)`.
+- **Another way to filter**, such as Apple's content filter: implement `HelperService`. The app does not know how connections are held.
 - **Another map style or a self-hosted tile server**: Settings, Map.
 - **City-level locations**: choose a GeoLite2 City or DB-IP City file in Settings. Any MMDB with the same fields works.
 - **New rule criteria**: extend `Rule`, `FlowDescription` and `Rule.specificity`, and add a case to `RuleEngineTests.moreSpecificRuleWins`.
 
 ## References
 
-- [Content filter providers](https://developer.apple.com/documentation/networkextension/content-filter-providers)
-- [TN3134: Network Extension provider deployment](https://developer.apple.com/documentation/technotes/tn3134-network-extension-provider-deployment)
-- [NEFilterDataProvider](https://developer.apple.com/documentation/networkextension/nefilterdataprovider)
+- `man 5 pf.conf`, `man 8 pfctl`, `man 4 bpf`, `man 8 nettop`, `man 5 launchd.plist`
+- [RFC 9293](https://www.rfc-editor.org/rfc/rfc9293) (TCP), [RFC 1071](https://www.rfc-editor.org/rfc/rfc1071) (checksums), [RFC 1035](https://www.rfc-editor.org/rfc/rfc1035) (DNS), [RFC 2474](https://www.rfc-editor.org/rfc/rfc2474) (packet marks)
+- [mitmproxy: transparent proxying](https://docs.mitmproxy.org/stable/howto/transparent/), for `route-to` with a Mac's own traffic
+- [NSXPCListener.setConnectionCodeSigningRequirement](https://developer.apple.com/documentation/foundation/nsxpclistener)
 - [MaxMind DB file format](https://maxmind.github.io/MaxMind-DB/)
 - [OpenFreeMap quick start](https://openfreemap.org/quick_start/)

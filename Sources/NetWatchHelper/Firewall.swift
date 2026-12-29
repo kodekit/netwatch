@@ -225,8 +225,8 @@ final class Firewall: @unchecked Sendable {
 
     /// Runs work on the packet filter and tells the app when it starts or stops failing.
     private func check(_ work: () throws -> Void) {
-        var message: String?
-        do { try work() } catch { message = "\(error)" }
+        let message: String?
+        do { try work(); message = nil } catch { message = "\(error)" }
         let client = lock.withLock {
             defer { problem = message }
             return problem == message ? nil : self.client

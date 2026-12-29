@@ -4,15 +4,15 @@ import NetWatchCore
 /// XPC endpoint for the app. Only the copy of NetWatch that installed the helper can connect.
 final class HelperServer: NSObject, NSXPCListenerDelegate, @unchecked Sendable {
     /// Written by Resources/helper.sh. Owned by root, so only an administrator can change what is in it.
-    private static let folder = URL(filePath: "/Library/Application Support/NetWatch")
+    static let folder = URL(filePath: "/Library/Application Support/NetWatch")
 
     private let firewall: Firewall
     private let listener = NSXPCListener(machServiceName: Identifiers.helper)
     private var signals: [DispatchSourceSignal] = []
 
-    override init() throws {
-        let requirement = try String(contentsOf: Self.folder.appending(path: "client-requirement"), encoding: .utf8)
-        firewall = try Firewall(policyFile: Self.folder.appending(path: "policy.json"))
+    init(folder: URL = HelperServer.folder) throws {
+        let requirement = try String(contentsOf: folder.appending(path: "client-requirement"), encoding: .utf8)
+        firewall = try Firewall(policyFile: folder.appending(path: "policy.json"))
         super.init()
         listener.setConnectionCodeSigningRequirement(requirement.trimmingCharacters(in: .whitespacesAndNewlines))
         listener.delegate = self
