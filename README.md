@@ -19,7 +19,13 @@ Copy `dist/NetWatch.app` to `/Applications`, open it and choose **Turn On Firewa
 
 After replacing the app with a new version, NetWatch asks you to update the helper too. Only the copy of the app that installed the helper can control it.
 
-`dist/NetWatch.app/Contents/MacOS/NetWatch -SampleData YES` opens the interface with invented traffic.
+`open "dist/NetWatch.app/Contents/Helpers/NetWatch Dashboard.app" --args -SampleData YES` opens the interface with invented traffic.
+
+## Background and dashboard
+
+NetWatch keeps running in the menu bar after you close its window. That part records traffic, asks questions and uses little memory. The window with the map is a separate program that ends when you close it. Open it from the menu bar item or by opening NetWatch again.
+
+Click the mode name at the bottom left of the window, or the menu bar item, to switch between **Monitor Only**, **Firewall** and **Pause Firewall**. Click a line or a marker on the map to see which app is behind it, and where the connection comes from and goes to.
 
 ## Pause, recover, remove
 
@@ -34,7 +40,7 @@ After replacing the app with a new version, NetWatch asks you to update the help
 ## Good to know
 
 - With "Ask", connections wait while the question is on screen: TCP up to 45 seconds, UDP up to 30. Unanswered connections are blocked and the app may retry.
-- While NetWatch is closed your rules still apply, but it cannot ask, so apps without a rule are blocked. Settings, Firewall can open it at login.
+- After Quit NetWatch your rules still apply, but it cannot ask, so apps without a rule are blocked. Settings, Firewall can open it at login.
 - Apple's own software is allowed unless you add a rule for it. Settings, Firewall can change that.
 - A new block rule also ends connections the app already has open, the next time they send something.
 - Domain rules rely on the DNS answers your Mac receives. They do not work with encrypted DNS or iCloud Private Relay.

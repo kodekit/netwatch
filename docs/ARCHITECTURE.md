@@ -1,10 +1,11 @@
 # Architecture
 
 ```
-nettop ──► NettopParser ──► ActivityPipeline ──► Store (SQLite) ──► AppModel ──► SwiftUI + map
-                                   ▲                                    │
-                                   │ decisions, questions      policy, answers
-                                   └──────────── XPC ───────────────────┘
+                    NetWatch (always running)                              NetWatchDashboard (only while its window is open)
+nettop ──► NettopParser ──► ActivityPipeline ──► Store (SQLite) ──► Agent ◄── socket ──► DashboardModel ──► SwiftUI + map
+                                   ▲                                  │
+                                   │ decisions, questions    policy, answers
+                                   └──────────── XPC ─────────────────┘
                                                   │
 app ──first packet──► pf ──route-to──► utun ──► NetWatchHelper (root) ──released──► network
 app ◄═══════════ everything after the first packet, untouched ═══════════════════► network
@@ -12,10 +13,21 @@ app ◄═══════════ everything after the first packet, unto
 
 | Target | Role |
 |---|---|
-| `NetWatchCore` | Rules, packets, DNS and database parsing, GeoIP, storage. No UI. Unit tested. |
+| `NetWatchCore` | Rules, packets, DNS and database parsing, GeoIP, activity, storage, messages between the programs. No UI. Unit tested. |
 | `NetWatchSystem` | C wrappers for macOS calls Swift cannot import: utun, raw sockets, libproc, BPF. |
-| `NetWatchHelper` | Root helper. Decides about each new connection, holds it for "Ask", reports to the app. |
-| `NetWatch` | SwiftUI app. `ActivityPipeline` does the work off the main thread; `AppModel` publishes results. |
+| `NetWatchHelper` | Root helper. Decides about each new connection, holds it for "Ask", reports to the agent. |
+| `NetWatch` | The background app: monitor, history, rules, settings, menu bar item and questions. `Agent` ties them together. |
+| `NetWatchDashboard` | The window. Asks the agent for its state every two seconds while visible and sends it the user's changes. |
+
+## Memory
+
+SwiftUI and WebKit keep most of their memory after a window closes, and WebKit's map processes stay with it. The only complete way to give it back is to end the process. So the part that runs all day uses plain AppKit without either, and the dashboard is a program of its own, inside the app bundle at `Contents/Helpers`, that ends when its window closes.
+
+The agent starts the dashboard as a child process, not through Launch Services: Gatekeeper would otherwise ask for approval of an unnotarized dashboard separately.
+
+They talk over a Unix socket in the user's Library folder, which only that user can open (`MessageSocket`, `AgentRequest`, `AgentReply`). XPC would need a launchd service, and with it an installation step even for monitoring only. An agent from another version is replaced when a new one starts.
+
+`scripts/memory.sh` prints the footprint of every process involved. The CI log has the numbers for each build.
 
 ## The firewall
 
@@ -33,7 +45,7 @@ TCP has a recognisable first packet (SYN without ACK), so the rest of the connec
 
 **Incoming connections.** A call handed over from the tunnel would be answered into the tunnel. An allowed call therefore gets a ten-second rule in the same anchor, and starts with the caller's second attempt about a second later. Calls to closed ports get no answer.
 
-**Nothing in `/etc` changes.** macOS's own `pf.conf` evaluates every anchor below `com.apple`, so the rules live in `com.apple/netwatch`. The helper checks every 10 seconds that they are still in place and tells the app if other software has replaced the main rules.
+**Nothing in `/etc` changes.** macOS's own `pf.conf` evaluates every anchor below `com.apple`, so the rules live in `com.apple/netwatch`. The helper checks every 10 seconds that they are still in place and tells the agent if other software has replaced the main rules.
 
 **Failing open or closed.** In monitor mode or while paused the rules are removed and connections do not touch the helper. A missing or unreadable policy means monitor mode. If the helper crashes, new connections wait until launchd restarts it a few seconds later.
 
@@ -61,12 +73,13 @@ TCP has a recognisable first packet (SYN without ACK), so the rest of the connec
 
 - `swift test`: rules, packets, checksums, DNS, parsing, GeoIP.
 - `scripts/ci-firewall.sh`: installs the helper on a disposable CI Mac and checks live connections over IPv4, IPv6, UDP, QUIC and Network.framework, incoming calls, questions, crashes and removal.
-- `scripts/ci-screenshots.sh`: records real traffic and captures each view.
+- `scripts/ci-screenshots.sh`: records real traffic, clicks through the window, captures each view and measures memory and processor time.
 
 ## Extending
 
 - **Another activity source**: produce `[Connection]` and pass it to `ActivityPipeline.ingest(reports:)`.
-- **Another way to filter**, such as Apple's content filter: implement `HelperService`. The app does not know how connections are held.
+- **Another way to filter**, such as Apple's content filter: implement `HelperService`. The agent does not know how connections are held.
+- **Another front end**, such as a command line tool: connect with `MessageClient` and send an `AgentRequest`.
 - **Another map style or a self-hosted tile server**: Settings, Map.
 - **City-level locations**: choose a GeoLite2 City or DB-IP City file in Settings. Any MMDB with the same fields works.
 - **New rule criteria**: extend `Rule`, `FlowDescription` and `Rule.specificity`, and add a case to `RuleEngineTests.moreSpecificRuleWins`.
