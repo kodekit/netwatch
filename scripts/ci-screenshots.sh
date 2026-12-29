@@ -1,0 +1,57 @@
+#!/bin/bash
+# Runs the built app on the CI Mac with real traffic, then with sample data, and captures each view.
+# Fails if the app exits early or records no traffic.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+OUT=screenshots; mkdir -p $OUT
+APP=dist/NetWatch.app/Contents/MacOS/NetWatch
+DOMAIN=io.github.kodekit.netwatch
+DB="$HOME/Library/Application Support/NetWatch/netwatch.sqlite"
+
+launch() { # page  extra arguments…
+  local page=$1; shift
+  "$PWD/$APP" -page "$page" -ApplePersistenceIgnoreState YES "$@" >>$OUT/app.log 2>&1 &
+  PID=$!
+}
+capture() { # name  seconds to wait
+  sleep "$2"
+  kill -0 "$PID" || { echo "NetWatch exited early" >&2; cat $OUT/app.log; exit 1; }
+  osascript -e 'tell application "System Events" to set frontmost of process "NetWatch" to true' || true
+  sleep 1
+  screencapture -x "$OUT/$1.png"
+}
+quit() { kill "$PID"; wait "$PID" 2>/dev/null || true; }
+
+# First run shows the setup sheet.
+launch Map; capture 0-first-run 6; quit
+defaults write $DOMAIN preferences -data "$(printf '{"hasCompletedSetup":true}' | xxd -p)"
+
+# Real traffic from this machine.
+traffic() {
+  while true; do
+    for url in https://www.bbc.co.uk https://www.lemonde.fr https://www.jaist.ac.jp https://www.unimelb.edu.au \
+               https://registro.br https://www.heise.de https://www.iitb.ac.in https://github.com; do
+      curl -s -m 15 --limit-rate 40k -o /dev/null "$url" &
+    done
+    sleep 8
+  done
+}
+traffic & TRAFFIC=$!
+trap 'kill $TRAFFIC 2>/dev/null || true' EXIT
+launch Map; capture 1-live-map 30
+echo "== resources while showing the live map"
+ps -axo pid,ppid,%cpu,rss,time,comm | grep -E 'NetWatch|nettop|WebContent|WebKit' | grep -v grep | tee $OUT/resources.txt
+quit
+launch Connections; capture 2-live-connections 12; quit
+kill $TRAFFIC 2>/dev/null || true
+
+EVENTS=$(sqlite3 "$DB" 'SELECT COUNT(*) FROM events')
+BYTES=$(sqlite3 "$DB" 'SELECT COALESCE(SUM(bytes_in), 0) FROM traffic')
+echo "Recorded $EVENTS events and $BYTES bytes received"
+(( EVENTS > 0 && BYTES > 0 ))
+
+# Sample data, which shows states the runner cannot produce.
+launch Map -SampleData YES; capture 3-sample-map 14; quit
+launch Rules -SampleData YES; capture 4-sample-rules 6; quit
+osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true' || true
+launch Map -SampleData YES; capture 5-sample-map-dark 14; quit

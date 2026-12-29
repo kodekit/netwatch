@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- The page only fetches map style and tiles. Connection data arrives through the native bridge and is never sent out. -->
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self' file:; style-src 'self' 'unsafe-inline' file:; img-src data: blob: https:; connect-src https:; worker-src blob:; child-src blob:">
+<title>NetWatch map</title>
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
+<link rel="stylesheet" href="map.css">
+</head>
+<body>
+<div id="map" role="application" aria-label="Map of estimated connection locations"></div>
+<script src="vendor/maplibre-gl.js"></script>
+<script src="world.js"></script>
+<script src="map.js"></script>
+</body>
+</html>

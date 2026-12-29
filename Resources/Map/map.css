@@ -1,0 +1,60 @@
+:root {
+  color-scheme: light dark;
+  --surface: #ffffff;
+  --text: #1d1d1f;
+  --muted: #6e6e73;
+  --edge: rgba(0, 0, 0, .12);
+  --allowed: #12857a;
+  --blocked: #d93a3a;
+  --unknown: #8a8f98;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --surface: #2b2d31;
+    --text: #f2f2f4;
+    --muted: #a5a8ae;
+    --edge: rgba(255, 255, 255, .16);
+    --allowed: #38bdae;
+    --blocked: #ff6b66;
+    --unknown: #9aa0a9;
+  }
+}
+html, body, #map { height: 100%; margin: 0; background: transparent; }
+body { font: 12px/1.3 -apple-system, "SF Pro Text", sans-serif; color: var(--text); overflow: hidden; }
+
+.endpoint { cursor: pointer; background: none; border: 0; padding: 0; width: 22px; height: 22px; }
+.endpoint i {
+  display: block; box-sizing: border-box; width: 12px; height: 12px; margin: 5px;
+  border-radius: 50%; background: var(--surface); border: 3px solid var(--unknown);
+}
+.endpoint.allowed i { border-color: var(--allowed); }
+.endpoint.blocked i { border-color: var(--blocked); }
+.endpoint.selected i { width: 16px; height: 16px; margin: 3px; border-width: 4px; }
+.endpoint:focus-visible { outline: 2px solid var(--allowed); border-radius: 50%; }
+.endpoint .label {
+  position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%);
+  padding: 3px 7px; border-radius: 6px; white-space: nowrap; text-align: left;
+  font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--edge);
+  max-width: 190px; overflow: hidden; text-overflow: ellipsis;
+}
+.endpoint .label small { color: var(--muted); font-size: 11px; margin-left: 5px; }
+.endpoint .label.hidden { display: none; }
+.endpoint:hover { z-index: 5; }
+.endpoint.selected { z-index: 4; }
+.endpoint:hover .label { display: block; }
+
+.origin {
+  box-sizing: border-box; width: 18px; height: 18px; border-radius: 5px;
+  background: var(--text); border: 3px solid var(--surface); box-shadow: 0 0 0 1px var(--edge);
+}
+.origin::after {
+  content: "This Mac"; position: absolute; top: 20px; left: 50%; transform: translateX(-50%);
+  white-space: nowrap; font-weight: 600; font-size: 11px;
+  text-shadow: 0 0 3px var(--surface), 0 0 3px var(--surface), 0 0 3px var(--surface);
+}
+.maplibregl-ctrl-group { background: var(--surface); }
+@media (prefers-color-scheme: dark) {
+  .maplibregl-ctrl-group .maplibregl-ctrl-icon { filter: invert(1); }
+  .maplibregl-ctrl-attrib { background: rgba(30, 31, 34, .7); }
+  .maplibregl-ctrl-attrib a, .maplibregl-ctrl-attrib { color: var(--text); }
+}

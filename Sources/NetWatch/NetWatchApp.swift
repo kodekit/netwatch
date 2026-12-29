@@ -1,0 +1,76 @@
+import AppKit
+import SwiftUI
+
+@main
+struct NetWatchApp: App {
+    @NSApplicationDelegateAdaptor private var delegate: AppDelegate
+
+    var body: some Scene {
+        Window("NetWatch", id: "dashboard") {
+            DashboardView()
+                .environment(delegate.model)
+                .frame(minWidth: 980, minHeight: 600)
+        }
+        .defaultSize(width: 1_280, height: 780)
+
+        Settings {
+            SettingsView().environment(delegate.model)
+        }
+
+        MenuBarExtra {
+            MenuBarMenu().environment(delegate.model)
+        } label: {
+            MenuBarLabel(model: delegate.model)
+        }
+    }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    let model = AppModel()
+    private var askPanel: AskPanelController?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        askPanel = AskPanelController(model: model)
+        Task { await model.start() }
+    }
+
+    /// NetWatch keeps recording from the menu bar after its window closes.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    func applicationWillTerminate(_ notification: Notification) { model.stop() }
+}
+
+private struct MenuBarLabel: View {
+    let model: AppModel
+
+    var body: some View {
+        // Menu bar items show one image and one text.
+        Image(systemName: symbol)
+        Text("↓\(model.totalRate.bytesIn.rateText) ↑\(model.totalRate.bytesOut.rateText)").monospacedDigit()
+    }
+
+    private var symbol: String {
+        guard model.firewall.isRunning else { return "network" }
+        return model.preferences.isPaused ? "pause.circle" : "network.badge.shield.half.filled"
+    }
+}
+
+private struct MenuBarMenu: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Text(FirewallStatus(model: model).title)
+        Divider()
+        Button("Open Dashboard") {
+            openWindow(id: "dashboard")
+            NSApp.activate()
+        }
+        if model.firewall.isRunning {
+            Button(model.preferences.isPaused ? "Resume Firewall" : "Pause Firewall") { model.preferences.isPaused.toggle() }
+        }
+        SettingsLink()
+        Divider()
+        Button("Quit NetWatch") { NSApp.terminate(nil) }.keyboardShortcut("q")
+    }
+}
