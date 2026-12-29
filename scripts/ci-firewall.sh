@@ -50,7 +50,8 @@ sleep 5; shot f1-approval
 limit 10 systemextensionsctl list
 # Stands in for the switch in System Settings.
 sudo plutil -replace extensions.0.state -string activated_enabled $EXTENSIONS
-sudo pkill sysextd; sleep 3
+sudo pkill -9 -x sysextd; sleep 3
+sudo plutil -extract extensions.0.state raw $EXTENSIONS
 limit 10 systemextensionsctl list
 quit; start Map 8
 limit 10 osascript -e 'tell application "System Events" to key code 36'
