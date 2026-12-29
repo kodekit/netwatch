@@ -17,8 +17,8 @@ sudo ditto dist/NetWatch.app /Applications/NetWatch.app
 codesign -d --entitlements - /Applications/NetWatch.app 2>&1 | tail -20
 
 defaults delete $DOMAIN preferences 2>/dev/null
-/Applications/NetWatch.app/Contents/MacOS/NetWatch -page Map >$OUT/firewall-app.log 2>&1 &
-APP=$!
+open -n /Applications/NetWatch.app --args -page Map
+sleep 2; APP=$(pgrep -x NetWatch || echo 0)
 sleep 5
 kill -0 $APP || { echo "App was not allowed to start"; log show --last 1m --predicate 'process == "amfid" OR (process == "kernel" AND eventMessage CONTAINS "AMFI")' | tail -15; exit 1; }
 shot f1-setup

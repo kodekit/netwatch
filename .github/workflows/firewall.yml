@@ -1,0 +1,30 @@
+name: Firewall proof
+
+# Loads the real filter extension on a throwaway runner, whose System Integrity Protection is off.
+on:
+  push:
+    paths: [scripts/ci-firewall.sh, .github/workflows/firewall.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  filter:
+    name: Allow and block with the extension
+    runs-on: macos-26-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - run: WITH_FILTER=1 scripts/build.sh
+      - run: scripts/ci-firewall.sh
+        timeout-minutes: 5
+      - name: Print screenshots
+        if: always() && startsWith(github.ref_name, 'claude/')
+        run: |
+          mkdir -p small
+          for f in screenshots/*.png; do
+            sips -s format jpeg -s formatOptions 80 --resampleWidth 1600 "$f" --out "small/$(basename "$f" .png).jpg" >/dev/null
+          done
+          cp screenshots/*.log small/ 2>/dev/null || true
+          echo "BEGIN-ARCHIVE"; tar czf - small | base64 -b 4000; echo "END-ARCHIVE"
