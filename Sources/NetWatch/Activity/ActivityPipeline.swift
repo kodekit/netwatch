@@ -122,6 +122,9 @@ actor ActivityPipeline {
 
     /// Adds the helper's decision. Without one nothing was decided, so only say what the rules would do.
     private func explain(_ connection: inout Connection) {
+        // The helper identified the program while it was running; it may have ended before the monitor could.
+        let pid = connection.pid
+        if connection.app.path.isEmpty, let app = decisions.values.first(where: { $0.pid == pid })?.app { connection.app = app }
         if let decision = decisions[connection.id] {
             connection.decision = decision.decision
             connection.reason = decision.reason
