@@ -16,7 +16,7 @@ NetWatch shows which apps use the network, where the remote addresses are estima
 
 macOS loads a network filter only when it is signed with Apple's Network Extension entitlement, which needs a paid developer account. The app always shows which state it is in.
 
-**Status of 0.1.0.** The monitor-only build is tested on macOS 26.7.3 on Intel. The rule logic is unit tested and macOS accepts the extension for installation, but allow, block and ask have not yet been tested on live connections, because that needs a signed build. Test the firewall build before you rely on it.
+**Status of 0.1.0.** The monitor-only build is tested on macOS 26.7.3 on Intel. The rule logic is unit tested and macOS accepts the extension for installation, but allow, block and ask have not yet been tested on live connections, because that needs a signed build. Test the firewall build before you rely on it. The map renders correctly in memory on a CI Mac, but those virtual machines do not show it on screen, so check it once on a real display.
 
 ## Build
 
