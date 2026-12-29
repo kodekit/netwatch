@@ -43,8 +43,8 @@ rule apple/com.apple.curl block ',"port":443'
 expect "curl reaches port 443 before the filter" ok web https://www.apple.com
 
 echo "== install"
-preferences '{"mode":"firewall","defaultAction":"ask","hasCompletedSetup":false}'
-start Map 8
+SETUP='{"mode":"firewall","defaultAction":"ask","hasCompletedSetup":false}'
+preferences "$SETUP"; start Map 8
 limit 10 osascript -e 'tell application "System Events" to key code 36'
 sleep 5; shot f1-approval
 limit 10 systemextensionsctl list
@@ -53,11 +53,28 @@ sudo plutil -replace extensions.0.state -string activated_enabled $EXTENSIONS
 sudo pkill -9 -x sysextd; sleep 3
 sudo plutil -extract extensions.0.state raw $EXTENSIONS
 limit 10 systemextensionsctl list
-quit; start Map 8
+quit; preferences "$SETUP"; start Map 8
 limit 10 osascript -e 'tell application "System Events" to key code 36'
 sleep 6; shot f2-filter-consent
-limit 10 osascript -e 'tell application "System Events" to get name of every process whose visible is true or background only is true' | tr ',' '\n' | grep -iE 'notif|agent|config|ne' | head
-for p in UserNotificationCenter NEConfigurationAgent CoreServicesUIAgent; do press Allow $p && echo "Allowed in $p" && break; done
+# The consent dialog can belong to several system processes, so look for its button everywhere.
+limit 30 osascript <<'SCRIPT'
+tell application "System Events"
+  repeat with p in (every process whose name is not "NetWatch")
+    try
+      repeat with w in windows of p
+        repeat with b in (every button of w)
+          log (name of p) & ": " & (name of b)
+          if name of b is "Allow" then
+            click b
+            return "Allowed in " & name of p
+          end if
+        end repeat
+      end repeat
+    end try
+  end repeat
+  return "No consent dialog found"
+end tell
+SCRIPT
 sleep 8; shot f3-running
 pgrep -fl $FILTER
 
