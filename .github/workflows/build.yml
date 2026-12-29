@@ -12,22 +12,33 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  app:
-    name: Intel, macOS 26
+  test:
+    name: Unit tests
     runs-on: macos-26-intel
-    timeout-minutes: 25
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
-      - name: Show system
-        run: sw_vers && uname -m && swift --version
-      - name: Fetch assets
-        run: scripts/fetch-assets.sh
+      - run: sw_vers && uname -m && swift --version
+      - run: scripts/fetch-assets.sh
+      - name: Compile
+        run: swift build --build-tests
+        timeout-minutes: 8
       - name: Test
-        run: swift test
+        run: swift test --skip-build
+        timeout-minutes: 2
+
+  app:
+    name: Build and run
+    runs-on: macos-26-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
       - name: Build app
         run: scripts/build.sh
+        timeout-minutes: 10
       - name: Run and capture screenshots
         run: scripts/ci-screenshots.sh
+        timeout-minutes: 6
       - name: Package
         run: ditto -c -k --keepParent dist/NetWatch.app NetWatch-intel.zip
       - uses: actions/upload-artifact@v6
