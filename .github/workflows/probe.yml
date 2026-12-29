@@ -1,0 +1,17 @@
+name: Probe
+on: { push: { paths: ['prototype/**'] } }
+permissions: { contents: read }
+jobs:
+  probe:
+    strategy: { matrix: { os: [macos-26-intel, macos-26] }, fail-fast: false }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - run: |
+          # Selects a place eight seconds after launch, like a click on the map.
+          perl -0pi -e 's/(guard !isSample else \{) return \}/$1 Task { try? await Task.sleep(for: .seconds(9)); selection = connections.first { place(of: \$0) != nil }.flatMap(place).map { .place(\$0.id) } }; return }/' Sources/NetWatch/AppModel.swift
+          grep -n "guard !isSample else" Sources/NetWatch/AppModel.swift
+      - run: scripts/build.sh
+      - run: prototype/baseline.sh
+        timeout-minutes: 6
