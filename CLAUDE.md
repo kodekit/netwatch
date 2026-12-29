@@ -51,12 +51,12 @@ GitHub Actions (`.github/workflows/build.yml`) runs on every push, on `macos-26-
 
 ## Tested, and not tested
 
-Tested for `v0.3.0` on GitHub's Intel runner with macOS 26.7.3, all passing:
+Tested for `v0.3.1` on GitHub's Intel runner with macOS 26.7.3, all passing:
 
-- 46 unit tests.
-- 45 live firewall checks: allow, block and ask over IPv4, IPv6, UDP, QUIC and Network.framework, incoming calls, mode changes made by clicking, a killed helper, and removal.
+- 48 unit tests.
+- 72 live firewall checks: allow, block and ask over IPv4, IPv6, UDP, QUIC and Network.framework, incoming calls, mode changes made by clicking, and removal. Apps without a rule stay connected with NetWatch open, closed, and after an update from the old Ask default. Also a killed helper, a helper stopped by hand, programs replaced by an update, and domain rules with a DNS service on the Mac itself. The checks fail if any NetWatch process crashes.
 - Real mouse clicks on the rule switch, the mode menu and Turn On. Clicking a route on the map was tested during development on an Apple silicon runner, and is not part of the regular tests.
-- Memory with the window closed: 7.5 MB, against 111 MB for `v0.2.0`. With the window open on the map it is about 105 MB, nearly the same as before. Where the map can be drawn the open window needs more: 212 MB on the Apple silicon runner during development, against 222 to 231 MB.
+- Memory with the window closed: about 8 MB, against 111 MB for `v0.2.0`. With the window open on the map it is about 105 MB, nearly the same as before. Where the map can be drawn the open window needs more: 212 MB on the Apple silicon runner during development, against 222 to 231 MB.
 
 Not tested by the project:
 
@@ -84,6 +84,7 @@ sudo /Applications/NetWatch.app/Contents/Resources/helper.sh remove
 
 - **The default must be Allow.** With Ask as the default, the helper refused every connection of an app without a rule while NetWatch was closed, and broke other software on the owner's Mac. The owner decided that apps are allowed until blocked.
 - **A helper stopped with `launchctl bootout` comes back at the next restart**, with its last saved policy. Update in the app reinstalls it.
+- **Mark closures `@Sendable` when a system framework calls them on its own queue.** The agent's code belongs to the main actor by default, and Swift ends the process when such a closure runs elsewhere. In `v0.2.0` and `v0.3.0` this crashed NetWatch whenever its helper was installed but not running.
 - **A new version needs the helper updated.** The helper accepts only the exact agent that installed it, by code signature. The app shows Update when they differ.
 - **Never open the agent through Launch Services.** It has its own quarantine flag, so Gatekeeper would ask about it separately. The app starts it as a child process.
 - **Never let the main thread touch `NSWorkspace` icons.** Drawing one waits for another process and froze the window. Request the pixels on another queue.
