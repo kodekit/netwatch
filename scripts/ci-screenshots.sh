@@ -50,7 +50,7 @@ osascript -e 'tell application "System Events" to keystroke "w" using command do
 sleep 3; cpu "NetWatch, window closed"
 quit
 launch Connections; capture 2-live-connections 12
-# The rule switch: a click on Block saves a rule, a second click removes it.
+# The rule switch: a click saves a rule, a second click removes it.
 click() { # x and y from the window's top left corner; a real mouse click
   perl -e 'alarm shift; exec @ARGV' 20 osascript -l JavaScript - "$1" "$2" <<'SCRIPT'
 function run([x, y]) {
@@ -67,7 +67,7 @@ SCRIPT
 }
 rules() { sqlite3 "$DB" "SELECT COUNT(*) FROM rules"; }
 for wanted in 1 0; do
-  click 286 147 || true; sleep 2 # the block side of the first app
+  click 286 147 || true; sleep 2 # the switch of the first app
   if (( $(rules) == wanted )); then echo "PASS: rule switch leaves $wanted rule(s)"
   else echo "error: rule switch left $(rules) rules, wanted $wanted" >&2; FAILED=1; fi
   if (( wanted )); then capture 2-rule-switch 0; fi
