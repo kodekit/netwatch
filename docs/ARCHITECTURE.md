@@ -47,7 +47,9 @@ TCP has a recognisable first packet (SYN without ACK), so the rest of the connec
 
 **Nothing in `/etc` changes.** macOS's own `pf.conf` evaluates every anchor below `com.apple`, so the rules live in `com.apple/netwatch`. The helper checks every 10 seconds that they are still in place and tells the agent if other software has replaced the main rules.
 
-**Failing open or closed.** In monitor mode or while paused the rules are removed and connections do not touch the helper. A missing or unreadable policy means monitor mode, which is also the state right after installation. If the helper crashes, new connections wait until launchd restarts it a few seconds later.
+**Failing open or closed.** In monitor mode or while paused the rules are removed and connections do not touch the helper. If the helper crashes, new connections wait until launchd restarts it a few seconds later.
+
+**The helper lives as long as NetWatch.** launchd starts it when the agent connects to its Mach service, which needs no password, and it keeps no rules of its own. When the agent disconnects, by quitting or crashing, the helper removes its `pf` rules at once, lets held connections go and exits five seconds later. It also exits in monitor mode and while paused. `KeepAlive` with `SuccessfulExit` false makes launchd start it again only after a crash, because leftover `pf` rules without a helper would stop every connection. That key also makes launchd start it once when the Mac starts; it then finds no agent and exits.
 
 **Who may control it.** `helper.sh` records the code signature requirement of the app that installs it, in a file only root can write. For an ad-hoc signed app that is its exact hash, so a changed copy is refused until it is installed again.
 
@@ -55,11 +57,11 @@ TCP has a recognisable first packet (SYN without ACK), so the rest of the connec
 
 ## Decisions
 
-**Allowed until blocked.** An app without a rule can connect, so a program NetWatch has never seen keeps working, also while NetWatch is closed. Asking and blocking are settings (`FirewallPolicy.DefaultAction`). Up to version 0.3.0 the default was to ask; `Preferences.version` moves those installs over once. Installing the helper deletes its saved policy, so an old default cannot act before the agent sends the current one.
+**Blocked until allowed, but only while NetWatch runs.** An app without a rule raises a question and stays blocked until the user allows it. Allowing or blocking without a question are settings (`FirewallPolicy.DefaultAction`). Version 0.3.1 allowed by default; `Preferences.version` moves those installs over once. Without NetWatch nobody can answer, so nothing is blocked then.
 
 **Domain names come from DNS answers.** The helper reads unencrypted answers on UDP port 53 on every interface, loopback included. A DNS service on this Mac therefore works with domain rules even when it caches or uses encrypted DNS itself, if it answers on port 53. Traffic on loopback is never filtered.
 
-**Ask holds the connection.** The app keeps retrying the first packet by itself while the question is open. If NetWatch is closed there is nobody to ask, so the connection is blocked and logged.
+**Ask holds the connection.** The app keeps retrying the first packet by itself while the question is open. Without an answer it is refused, and the next attempt asks again.
 
 **Rules follow code signatures.** The key is `apple/<id>`, `<team>/<id>`, the path for unsigned programs, or an unverified name when the program file is gone. The helper validates the running process. Helpers of an app count as that app only when the signer matches.
 
@@ -71,12 +73,12 @@ TCP has a recognisable first packet (SYN without ACK), so the rest of the connec
 
 ## Storage
 
-`~/Library/Application Support/NetWatch/netwatch.sqlite`. Traffic is summed into two-minute buckets; the event log holds at most 100,000 entries. Schema changes are appended to `Store.migrations`. The helper keeps its own copy of the policy in `/Library/Application Support/NetWatch` so that rules apply before login.
+`~/Library/Application Support/NetWatch/netwatch.sqlite`. Traffic is summed into two-minute buckets; the event log holds at most 100,000 entries. Schema changes are appended to `Store.migrations`. The helper stores no rules. `/Library/Application Support/NetWatch` holds only the signature it accepts.
 
 ## Tests
 
 - `swift test`: rules, packets, checksums, DNS, parsing, GeoIP.
-- `scripts/ci-firewall.sh`: installs the helper on a disposable CI Mac and checks live connections over IPv4, IPv6, UDP, QUIC and Network.framework, incoming calls, questions, crashes and removal.
+- `scripts/ci-firewall.sh`: installs the helper on a disposable CI Mac and checks live connections over IPv4, IPv6, UDP, QUIC and Network.framework, incoming calls, questions, quitting, crashes and removal.
 - `scripts/ci-screenshots.sh`: records real traffic, clicks through the window, captures each view and measures memory and processor time.
 
 ## Extending

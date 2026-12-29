@@ -39,12 +39,12 @@ Click the mode name at the bottom left of the window, or the menu bar item, to s
 
 ## Good to know
 
-- Every app can connect until you block it, whether NetWatch is running or not. Settings, Firewall can change this to **Ask** or **Block** for apps without a rule.
-- With "Ask", connections wait while the question is on screen: TCP up to 45 seconds, UDP up to 30. Unanswered connections are blocked and the app may retry.
-- After Quit NetWatch your rules still apply. With "Ask" it then cannot ask, so apps without a rule are blocked. Settings, Firewall can open NetWatch at login.
+- NetWatch asks when an app without a rule connects. The app stays blocked until you choose **Allow**. Settings, Firewall can change this to **Allow** or **Block** without asking.
+- Connections wait while the question is on screen: TCP up to 45 seconds, UDP up to 30. Without an answer they are blocked, and NetWatch asks again when the app tries again.
+- The firewall works while NetWatch is in the menu bar, with or without its window. **Quit NetWatch** stops the helper too, and then nothing is blocked. The same goes after a restart of the Mac until NetWatch opens. Settings, Firewall can open it at login.
 - Apple's own software is allowed unless you add a rule for it, even with "Ask" or "Block". Settings, Firewall can change that.
 - A new block rule also ends connections the app already has open, the next time they send something.
-- Domain rules rely on the DNS answers your Mac receives. They do not work with encrypted DNS or iCloud Private Relay, but they do with a DNS service on the Mac itself, such as an ad blocker, that answers on port 53.
+- Domain rules rely on the DNS answers your Mac receives while NetWatch is running. They do not work with encrypted DNS or iCloud Private Relay, but they do with a DNS service on the Mac itself, such as an ad blocker, that answers on port 53.
 - Over a VPN that carries IPv6, a blocked IPv6 connection may time out instead of failing at once.
 - Allowed incoming connections start about a second late. Incoming rules cover TCP. Local discovery (Bonjour, AirDrop) is not filtered.
 - Locations are country-level estimates. VPNs, CDNs and cloud hosts often appear far from the real server. Lines show endpoints, not routes.

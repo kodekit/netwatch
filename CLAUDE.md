@@ -15,8 +15,9 @@ A native network monitor and firewall for Intel Macs on macOS Tahoe 26 (tested o
 | `v0.2.0` | Real allow, block and ask, without an Apple developer account |
 | `v0.3.0` | Background agent separate from the window, mode menu, route details |
 | `v0.3.1` | Every app is allowed until the user blocks it; Ask is a setting |
+| `v0.3.2` | Asks about every new app and blocks it until allowed; the helper runs only while NetWatch runs |
 
-`v0.3.1` is the latest. Development happens on `claude/project-thread-6wttxr`, which is also the default branch.
+`v0.3.2` is the latest. Development happens on `claude/project-thread-6wttxr`, which is also the default branch.
 
 ## The parts
 
@@ -51,10 +52,10 @@ GitHub Actions (`.github/workflows/build.yml`) runs on every push, on `macos-26-
 
 ## Tested, and not tested
 
-Tested for `v0.3.1` on GitHub's Intel runner with macOS 26.7.3, all passing:
+Tested for `v0.3.2` on GitHub's Intel runner with macOS 26.7.3, all passing:
 
 - 48 unit tests.
-- 72 live firewall checks: allow, block and ask over IPv4, IPv6, UDP, QUIC and Network.framework, incoming calls, mode changes made by clicking, and removal. Apps without a rule stay connected with NetWatch open, closed, and after an update from the old Ask default. Also a killed helper, a helper stopped by hand, programs replaced by an update, and domain rules with a DNS service on the Mac itself. The checks fail if any NetWatch process crashes.
+- 84 live firewall checks: allow, block and ask over IPv4, IPv6, UDP, QUIC and Network.framework, incoming calls, mode changes made by clicking, and removal. A new app is held, blocked without an answer, and asked about with the window closed. The helper stops and the network is open after quitting, after a crash of NetWatch, the helper or both, and after loading the service again as at a restart. Also an update from the settings of `v0.3.1`, a helper stopped by hand, programs replaced by an update, and domain rules with a DNS service on the Mac itself. The checks fail if any NetWatch process crashes.
 - Real mouse clicks on the rule switch, the mode menu and Turn On. Clicking a route on the map was tested during development on an Apple silicon runner, and is not part of the regular tests.
 - Memory with the window closed: about 8 MB, against 111 MB for `v0.2.0`. With the window open on the map it is about 105 MB, nearly the same as before. Where the map can be drawn the open window needs more: 212 MB on the Apple silicon runner during development, against 222 to 231 MB.
 
@@ -68,9 +69,10 @@ Not tested by the project:
 ## Known limits
 
 - The app is not notarized, so the first launch needs Open Anyway in System Settings, Privacy & Security.
-- Domain rules do not work with encrypted DNS or iCloud Private Relay. A DNS service on the Mac itself is fine if it answers on UDP port 53.
+- Domain rules only know names that were looked up while NetWatch was running. They do not work with encrypted DNS or iCloud Private Relay. A DNS service on the Mac itself is fine if it answers on UDP port 53.
 - Incoming UDP and local discovery (Bonjour, AirDrop) are not filtered. Allowed incoming TCP starts about a second late.
-- With the Ask setting, apps without a rule are blocked after Quit NetWatch, because nothing can ask. Apple's own software stays allowed.
+- Nothing is blocked while NetWatch is not running, including after a restart of the Mac until it opens.
+- A program without a developer signature whose file is replaced while it runs loses its rule until it restarts, so NetWatch asks about it again.
 - Locations are country-level estimates unless a city database is chosen in Settings.
 - A program written to evade the firewall, or anything running as root, can get around it.
 
@@ -82,8 +84,9 @@ sudo /Applications/NetWatch.app/Contents/Resources/helper.sh remove
 
 ## Lessons that are easy to lose
 
-- **The default must be Allow.** With Ask as the default, the helper refused every connection of an app without a rule while NetWatch was closed, and broke other software on the owner's Mac. The owner decided that apps are allowed until blocked.
-- **A helper stopped with `launchctl bootout` comes back at the next restart**, with its last saved policy. Update in the app reinstalls it.
+- **Never block while NetWatch is not running.** Up to `v0.3.0` the helper went on without it, refused every app without a rule, and broke other software on the owner's Mac. The owner decided: ask about new apps and block them until allowed, and no helper once NetWatch quits from the menu bar. Closing the window does not count as quitting.
+- **The helper must be able to start again after a crash**, even without NetWatch. Its `pf` rules would otherwise stay behind and stop every connection.
+- **A helper stopped with `launchctl bootout`** is reinstalled with Update in the app.
 - **Mark closures `@Sendable` when a system framework calls them on its own queue.** The agent's code belongs to the main actor by default, and Swift ends the process when such a closure runs elsewhere. In `v0.2.0` and `v0.3.0` this crashed NetWatch whenever its helper was installed but not running.
 - **A new version needs the helper updated.** The helper accepts only the exact agent that installed it, by code signature. The app shows Update when they differ.
 - **Never open the agent through Launch Services.** It has its own quarantine flag, so Gatekeeper would ask about it separately. The app starts it as a child process.
