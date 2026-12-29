@@ -21,6 +21,8 @@ final class Tunnel: Sendable {
         guard descriptor >= 0 else { throw SystemError("Could not create a tunnel") }
         name = String(decoding: buffer.prefix { $0 != 0 }.map(UInt8.init(bitPattern:)), as: UTF8.self)
         try Command.run("/sbin/ifconfig", [name, "inet", PacketFilterRules.tunnelAddress, PacketFilterRules.peerIPv4, "mtu", "1500", "up"])
+        // The interface carries IPv6 only once it has an IPv6 address. A link-local one does not make macOS think it has IPv6 internet.
+        try Command.run("/sbin/ifconfig", [name, "inet6", "fe80::4e57%\(name)", "prefixlen", "64"])
     }
 
     /// Delivers packets on a thread of its own.

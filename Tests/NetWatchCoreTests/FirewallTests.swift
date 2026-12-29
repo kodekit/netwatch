@@ -87,8 +87,11 @@ import Testing
                                     remote: try #require(IPAddress("1.1.1.1")), remotePort: 443)
         let lines = PacketFilterRules.text(tunnel: "utun9", ending: [tuple]).split(separator: "\n")
         let block = try #require(lines.firstIndex(of: "block return out quick proto tcp from 10.0.0.2 port 5000 to 1.1.1.1 port 443"))
-        let release = try #require(lines.firstIndex { $0.contains("tos 0xc ") })
+        let release = try #require(lines.firstIndex { $0.contains("tos 0x80 ") })
         #expect(block < release)
-        #expect(lines.filter { $0.contains("route-to (utun9 ") }.count == 6)
+        #expect(lines.filter { $0.contains("route-to (utun9 ") }.count == 10)
+        // Marks set by apps are caught before the helper's own mark is accepted.
+        let caught = try #require(lines.lastIndex { $0.contains("tos 0x7f ") })
+        #expect(caught < release)
     }
 }

@@ -20,6 +20,8 @@ final class AskPanelController {
         let panel = panel ?? makePanel()
         self.panel = panel
         guard !panel.isVisible else { return }
+        // The panel has no size until its content has been laid out.
+        if let content = panel.contentViewController?.view { panel.setContentSize(content.fittingSize) }
         if let screen = NSScreen.main?.visibleFrame {
             panel.setFrameTopLeftPoint(NSPoint(x: screen.maxX - panel.frame.width - 16, y: screen.maxY - 16))
         }

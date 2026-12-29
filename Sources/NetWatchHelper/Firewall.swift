@@ -87,6 +87,11 @@ final class Firewall: @unchecked Sendable {
 
     private func decide(_ key: Key) {
         let pid = nw_socket_owner(key.transport == .tcp ? IPPROTO_TCP : IPPROTO_UDP, key.localPort, key.remotePort)
+        if key.isIncoming && pid < 0 {
+            // Nothing listens on that port, so macOS turns the caller away by itself.
+            for packet in lock.withLock({ waiting.removeValue(forKey: key)?.packets ?? [] }) { tunnel.deliver(packet.bytes) }
+            return
+        }
         let app = resolver.validatedIdentity(pid: pid)
         var connection = Connection(
             id: Connection.id(pid: pid, transport: key.transport, localPort: key.localPort, remote: key.remote, remotePort: key.remotePort),

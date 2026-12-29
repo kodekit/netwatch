@@ -60,7 +60,7 @@ echo "== before"
 for name in blockme askme; do expect "$name connects" ^connected "$T/$name" tcp 1.1.1.1 443; done
 expect "IPv6 works" ^connected "$T/blockme" tcp fd66::2 80
 expect "modern connects" ^connected "$T/modernblock" tcp 1.1.1.1 443
-speed() { curl -s -o /dev/null -m 15 -w "$1: %{speed_download} B/s, connect %{time_connect} s\n" "https://speed.cloudflare.com/__down?bytes=80000000"; }
+speed() { /usr/bin/curl -s -o /dev/null -m 15 -w "$1: %{speed_download} B/s, connect %{time_connect} s\n" "https://speed.cloudflare.com/__down?bytes=80000000"; }
 speed "without the firewall"
 ( "$T/listener" listen 7001 ) > "$T/listen-before.log"; expect "incoming call accepted" ^accepted cat "$T/listen-before.log"
 
@@ -85,9 +85,9 @@ expect "allowed Network.framework" ^connected "$T/modern" tcp 1.1.1.1 443
 expect "blocked Network.framework" refused "$T/modernblock" tcp 1.1.1.1 443
 expect "allowed QUIC" ^connected "$T/modern" quic cloudflare-quic.com 443
 expect "blocked QUIC" 'refused|no answer' "$T/modernblock" quic cloudflare-quic.com 443
-for service in 4 8 72 40 184; do expect "type of service $service does not get past" refused "$T/blockme" tcp 1.1.1.1 443 $service; done
-expect "blocked domain" ^000 curl -s -m 8 -o /dev/null -w '%{http_code}' https://example.org
-expect "other domains" ^200 curl -s -m 8 -o /dev/null -w '%{http_code}' https://www.apple.com
+for service in 4 16 72 184 224; do expect "type of service $service does not get past" refused "$T/blockme" tcp 1.1.1.1 443 $service; done
+expect "blocked domain" ^000 /usr/bin/curl -s -m 8 -o /dev/null -w '%{http_code}' https://example.org
+expect "other domains" ^200 /usr/bin/curl -s -m 8 -o /dev/null -w '%{http_code}' https://www.apple.com
 ( "$T/listener" listen 7001 ) > "$T/listen.log" & LISTENER=$!
 sleep 4; if grep -q accepted "$T/listen.log"; then miss "blocked incoming connection"; else pass "blocked incoming connection"; fi
 kill $LISTENER; pkill -x listener
