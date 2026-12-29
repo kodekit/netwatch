@@ -1,0 +1,28 @@
+name: Probe
+on: { push: { paths: ['.github/workflows/probe.yml'] } }
+permissions: { contents: read }
+jobs:
+  probe:
+    runs-on: macos-26-intel
+    timeout-minutes: 10
+    steps:
+      - run: |
+          sw_vers; uname -m; csrutil status; nvram boot-args || true; swift --version; systemextensionsctl list; systemextensionsctl developer || true
+          curl -s -o /dev/null https://www.apple.com &
+          echo "== nettop default"; nettop -L 1 -x -n | head -12
+          echo "== nettop cols"; nettop -L 1 -x -n -J interface,state,bytes_in,bytes_out | head -40
+          echo "== stream"; (nettop -L 0 -s 1 -x -n -J interface,state,bytes_in,bytes_out > /tmp/s.txt & P=$!; for i in 1 2 3 4 5; do sleep 1; wc -c /tmp/s.txt; done; kill $P)
+          echo "== pipe stream"; (nettop -L 4 -s 1 -x -n -J interface,state,bytes_in,bytes_out | while read -r l; do case "$l" in *state*) echo "$(date +%S) $l";; esac; done)
+          time nettop -L 1 -x -n -J bytes_in,bytes_out >/dev/null
+          man nettop | col -b | sed -n 1,110p
+      - run: |
+          H=$(xcrun --show-sdk-path)/System/Library/Frameworks/NetworkExtension.framework/Headers
+          grep -v '^ \*' $H/NEFilterControlProvider.h | grep -n -A3 AVAIL | head -20
+          sed -n '/@interface/,$p' $H/NEFilterProvider.h
+          sed -n '/@interface/,$p' $H/NEFilterReport.h $H/NEFilterFlow.h
+          sed -n '/@interface/,$p' $H/NEFilterSettings.h
+          sed -n '/@interface/,$p' $H/NEFilterDataProvider.h | grep -v '^ \*'
+      - run: |
+          sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "select service,client,auth_value from access" | head -40
+          screencapture -x /tmp/a.png && sips -g pixelWidth -g pixelHeight /tmp/a.png
+          security find-identity -v
