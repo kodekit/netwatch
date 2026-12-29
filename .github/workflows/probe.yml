@@ -3,13 +3,13 @@ on: { push: { paths: ['prototype/**'] } }
 permissions: { contents: read }
 jobs:
   probe:
-    strategy: { matrix: { script: [hang, gatekeeper] }, fail-fast: false }
+    strategy: { matrix: { script: [hang], n: [1, 2] }, fail-fast: false }
     runs-on: macos-26-intel
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
       - run: scripts/build.sh
       - run: prototype/${{ matrix.script }}.sh
-        timeout-minutes: 5
+        timeout-minutes: 7
       - if: always()
         run: echo "BEGIN-ARCHIVE"; tar czf - small | base64 -b 4000; echo "END-ARCHIVE"

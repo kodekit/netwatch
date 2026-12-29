@@ -68,7 +68,7 @@ final class AskPanel: NSObject {
         let text = stack(lines, .vertical, spacing: 2)
         text.alignment = .leading
 
-        let icon = NSImageView(image: image(for: question.app))
+        let icon = iconView(for: question.app)
         icon.widthAnchor.constraint(equalToConstant: 40).isActive = true
         icon.heightAnchor.constraint(equalToConstant: 40).isActive = true
 
@@ -87,9 +87,20 @@ final class AskPanel: NSObject {
         return all
     }
 
-    private func image(for app: AppIdentity) -> NSImage {
-        if app.path.hasSuffix(".app") { return NSWorkspace.shared.icon(forFile: app.path) }
-        return NSImage(systemSymbolName: app.isSystemService ? "gearshape" : "terminal", accessibilityDescription: nil) ?? NSImage()
+    private func iconView(for app: AppIdentity) -> NSImageView {
+        let symbol = app.path.hasSuffix(".app") ? "app" : app.isSystemService ? "gearshape" : "terminal"
+        let view = NSImageView(image: NSImage(systemSymbolName: symbol, accessibilityDescription: nil) ?? NSImage())
+        view.imageScaling = .scaleProportionallyUpOrDown
+        if app.path.hasSuffix(".app") {
+            // macOS can take seconds to answer, and the question must not wait for it.
+            Task { if let icon = await Self.icon(of: app.path) { view.image = NSImage(cgImage: icon, size: NSSize(width: 40, height: 40)) } }
+        }
+        return view
+    }
+
+    @concurrent private static func icon(of path: String) async -> CGImage? {
+        var frame = CGRect(x: 0, y: 0, width: 80, height: 80)
+        return NSWorkspace.shared.icon(forFile: path).cgImage(forProposedRect: &frame, context: nil, hints: nil)
     }
 
     private func label(_ text: String, _ font: NSFont, _ color: NSColor = .labelColor) -> NSTextField {

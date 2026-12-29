@@ -31,7 +31,8 @@ struct AppIcon: View {
 }
 
 /// Fetches icons away from the main thread. macOS gets them from another process, which can take
-/// seconds to answer, and the window must not wait for it.
+/// seconds to answer, and the window must not wait for it. `NSWorkspace` returns an image that asks
+/// for its pixels only when drawn, so they are requested here too, once and at one size.
 private enum IconLoader {
     private static let cache = NSCache<NSString, NSImage>()
     /// A queue of its own, so that a slow answer never occupies Swift's shared threads.
@@ -43,8 +44,10 @@ private enum IconLoader {
         if let hit = cached(path) { return hit }
         let image: NSImage? = await withCheckedContinuation { continuation in
             queue.async {
-                let exists = FileManager.default.fileExists(atPath: path)
-                continuation.resume(returning: exists ? NSWorkspace.shared.icon(forFile: path) : nil)
+                guard FileManager.default.fileExists(atPath: path) else { return continuation.resume(returning: nil) }
+                var frame = CGRect(x: 0, y: 0, width: 64, height: 64)
+                let pixels = NSWorkspace.shared.icon(forFile: path).cgImage(forProposedRect: &frame, context: nil, hints: nil)
+                continuation.resume(returning: pixels.map { NSImage(cgImage: $0, size: NSSize(width: 32, height: 32)) })
             }
         }
         if let image { cache.setObject(image, forKey: path as NSString) }
