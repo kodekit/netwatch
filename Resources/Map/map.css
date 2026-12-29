@@ -52,6 +52,8 @@ body { font: 12px/1.3 -apple-system, "SF Pro Text", sans-serif; color: var(--tex
   white-space: nowrap; font-weight: 600; font-size: 11px;
   text-shadow: 0 0 3px var(--surface), 0 0 3px var(--surface), 0 0 3px var(--surface);
 }
+/* Keeps the zoom buttons above the native legend, which spans narrow windows. */
+@media (max-width: 640px) { .maplibregl-ctrl-bottom-right { bottom: 60px; } }
 .maplibregl-ctrl-group { background: var(--surface); }
 @media (prefers-color-scheme: dark) {
   .maplibregl-ctrl-group .maplibregl-ctrl-icon { filter: invert(1); }

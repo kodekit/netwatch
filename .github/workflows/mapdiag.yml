@@ -1,4 +1,4 @@
-name: Map diagnosis 3
+name: Map diagnosis 4
 on: { push: { paths: ['.github/workflows/mapdiag.yml'] } }
 permissions: { contents: read }
 jobs:
@@ -39,7 +39,7 @@ jobs:
           run() {
             codesign --force --sign - dist/NetWatch.app
             open -n dist/NetWatch.app --args -page Map -ApplePersistenceIgnoreState YES -SampleData YES
-            sleep 20; screencapture -x $1.png; sips -s format jpeg -s formatOptions 70 --resampleWidth 1200 $1.png --out small/$1.jpg
+            sleep 32; screencapture -x $1.png; sips -s format jpeg -s formatOptions 70 --resampleWidth 1200 $1.png --out small/$1.jpg
             pkill -x NetWatch; sleep 1
           }
           mk() { cat diag.js base.js | sed 's/map = new maplibregl.Map/window.__m = map = new maplibregl.Map/' > $R/map.js; }
@@ -47,15 +47,11 @@ jobs:
           <body style="margin:0;background:#fff"><h1>DOM text</h1><canvas id=c width=600 height=300></canvas><img id=i width=300><script>
           const g=c.getContext("webgl2",{preserveDrawingBuffer:true});g.clearColor(1,0,0,1);g.clear(16384);i.src=c.toDataURL();</script>
           H
-          open -a Safari red.html; sleep 12; screencapture -x s.png; sips -s format jpeg --resampleWidth 1000 s.png --out small/s-safari.jpg; pkill -x Safari
+          open -a Safari red.html; sleep 40; screencapture -x s.png; sips -s format jpeg --resampleWidth 1000 s.png --out small/s-safari.jpg; pkill -x Safari
           geo() { osascript -e 'tell application "System Events" to tell process "NetWatch" to get {position, size} of window 1' >> small/log.txt 2>&1; }
-          mk; run a-rosetta
-          open -n dist/NetWatch.app --args -page Map -ApplePersistenceIgnoreState YES -SampleData YES; sleep 8; geo
-          osascript -e 'tell application "System Events" to tell process "NetWatch" to set size of window 1 to {1000, 650}'; sleep 3; geo
-          screencapture -x z.png; sips -s format jpeg --resampleWidth 1000 z.png --out small/z-resized.jpg; pkill -x NetWatch; sleep 1
-          swift build -c release --arch arm64 2>&1 | tail -2
-          cp "$(swift build -c release --arch arm64 --show-bin-path)/NetWatch" dist/NetWatch.app/Contents/MacOS/NetWatch
-          run b-native
+          mk; run a-light
+          osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true'
+          run b-dark
           sudo log show --last 3m --style compact --predicate "subsystem == 'io.github.kodekit.netwatch'" | tail -30 >> small/log.txt || true
       - if: always()
         run: echo "BEGIN-ARCHIVE"; tar czf - small | base64 -b 4000; echo "END-ARCHIVE"
