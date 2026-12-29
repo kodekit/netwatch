@@ -94,7 +94,8 @@ public final class AppResolver: @unchecked Sendable {
 
     // MARK: - Code signing
 
-    private static let appleRequirement: SecRequirement? = {
+    /// Never changes after creation; Core Foundation types are not marked Sendable.
+    private nonisolated(unsafe) static let appleRequirement: SecRequirement? = {
         var requirement: SecRequirement?
         SecRequirementCreateWithString("anchor apple" as CFString, [], &requirement)
         return requirement
