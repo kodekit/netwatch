@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Every rule, most recent first, with an editor.
 struct RulesPage: View {
-    @Environment(AppModel.self) private var model
+    @Environment(DashboardModel.self) private var model
     @State private var selected: Rule.ID?
     @State private var edited: Rule?
 
@@ -66,7 +66,7 @@ struct RulesPage: View {
 }
 
 private struct RuleEditor: View {
-    @Environment(AppModel.self) private var model
+    @Environment(DashboardModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var rule: Rule
     @State private var destination: String

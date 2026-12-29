@@ -115,3 +115,16 @@ public struct Rule: Identifiable, Codable, Hashable, Sendable {
         return parts.joined(separator: ", ")
     }
 }
+
+extension [Rule] {
+    public func appRule(for key: String) -> Rule? { first { $0.isAppWide && $0.appKey == key } }
+
+    /// The app's own rule with a new action, or a new rule.
+    public func appRule(for app: AppIdentity, action: RuleAction, lifetime: Rule.Lifetime) -> Rule {
+        var rule = appRule(for: app.key) ?? Rule(appKey: app.key, appName: app.name, action: action)
+        rule.action = action
+        rule.lifetime = lifetime
+        rule.isEnabled = true
+        return rule
+    }
+}

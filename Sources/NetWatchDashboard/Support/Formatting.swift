@@ -25,6 +25,11 @@ extension Color {
     }
 }
 
+extension FlowDirection {
+    var arrow: String { self == .outgoing ? "↗" : "↙" }
+    var symbol: String { self == .outgoing ? "arrow.up.right" : "arrow.down.left" }
+}
+
 extension Decision {
     var label: String {
         switch self {

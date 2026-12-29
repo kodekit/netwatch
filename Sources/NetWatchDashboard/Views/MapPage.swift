@@ -5,7 +5,7 @@ import os
 
 /// Centre column: estimated locations of current connections.
 struct MapPage: View {
-    @Environment(AppModel.self) private var model
+    @Environment(DashboardModel.self) private var model
     @State private var fitRequest = 0
     @State private var isOffline = false
     @State private var isDrawable = true
@@ -97,7 +97,7 @@ struct MapContent: Encodable, Equatable {
 
     private enum CodingKeys: CodingKey { case origin, endpoints, selected }
 
-    init(model: AppModel) {
+    init(model: DashboardModel) {
         origin = model.origin.map { [$0.longitude, $0.latitude] }
         var groups: [Place: [Connection]] = [:]
         let source: [Connection] = if case .app(let key)? = model.selection { model.connections(of: key) } else { model.connections }
@@ -116,7 +116,7 @@ struct MapContent: Encodable, Equatable {
             let decisions = Set(connections.map(\.decision))
             return Endpoint(
                 id: place.id, lon: place.longitude, lat: place.latitude, title: place.label,
-                detail: connections.count == 1 ? connections[0].destination : "\(connections.count) connections",
+                detail: connections.count == 1 ? "\(connections[0].direction.arrow) \(connections[0].app.name)" : "\(connections.count) connections",
                 states: Decision.allCases.filter(decisions.contains).map { $0 == .unconfirmed ? "unknown" : $0.rawValue },
                 incoming: connections.allSatisfy { $0.direction == .incoming })
         }
@@ -154,9 +154,8 @@ private struct MapView: NSViewRepresentable {
         let configuration = WKWebViewConfiguration()
         // No cookies or cache on disk for the tile service.
         configuration.websiteDataStore = .nonPersistent()
-        if let folder = Bundle.main.url(forResource: "Map", withExtension: nil) {
-            configuration.setURLSchemeHandler(BundledPageScheme(folder: folder), forURLScheme: BundledPageScheme.name)
-        }
+        let page = BundledPageScheme(folder: AppBundle.resources.appending(path: "Map"))
+        configuration.setURLSchemeHandler(page, forURLScheme: BundledPageScheme.name)
         configuration.userContentController.add(WeakHandler(context.coordinator), name: "map")
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = context.coordinator
@@ -178,7 +177,7 @@ private struct MapView: NSViewRepresentable {
     }
 
     final class Coordinator: NSObject, WKNavigationDelegate {
-        private static let log = Logger(subsystem: Identifiers.app, category: "map")
+        private static let log = Logger(subsystem: Identifiers.dashboard, category: "map")
         weak var webView: WKWebView?
         var onSelect: (String?) -> Void = { _ in }
         var onOffline: () -> Void = {}

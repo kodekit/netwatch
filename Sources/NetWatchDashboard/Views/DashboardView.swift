@@ -8,7 +8,7 @@ struct DashboardView: View {
         var id: Self { self }
     }
 
-    @Environment(AppModel.self) private var model
+    @Environment(DashboardModel.self) private var model
     @AppStorage("page") private var page = Page.map
     @AppStorage("showsSummary") private var showsSummary = true
 
@@ -32,6 +32,8 @@ struct DashboardView: View {
         .inspector(isPresented: $showsSummary) {
             SummaryView().inspectorColumnWidth(min: 240, ideal: 290, max: 380)
         }
+        // Clicking something on the map must show what it is, even if the column was hidden.
+        .onChange(of: model.selection) { if model.selection != nil { showsSummary = true } }
         .navigationTitle("NetWatch")
         .toolbar {
             ToolbarItem(placement: .principal) {
@@ -45,14 +47,14 @@ struct DashboardView: View {
                     .help(showsSummary ? "Hide the summary" : "Show the summary")
             }
         }
-        .sheet(isPresented: Binding(get: { !model.preferences.hasCompletedSetup && !model.isSample }, set: { _ in })) {
+        .sheet(isPresented: Binding(get: { model.isConnected && !model.preferences.hasCompletedSetup && !model.isSample }, set: { _ in })) {
             SetupView()
         }
     }
 }
 
 private struct ErrorBar: View {
-    @Environment(AppModel.self) private var model
+    @Environment(DashboardModel.self) private var model
 
     var body: some View {
         if let message = model.errorMessage {

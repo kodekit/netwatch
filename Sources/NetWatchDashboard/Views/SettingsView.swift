@@ -1,5 +1,4 @@
 import NetWatchCore
-import ServiceManagement
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -16,21 +15,20 @@ struct SettingsView: View {
 }
 
 private struct FirewallSettings: View {
-    @Environment(AppModel.self) private var model
+    @Environment(DashboardModel.self) private var model
     @State private var confirmsRemoval = false
-    @State private var opensAtLogin = SMAppService.mainApp.status == .enabled
 
     var body: some View {
         @Bindable var model = model
-        let status = FirewallStatus(model: model)
+        let status = model.status
         Form {
             Section {
                 LabeledContent(status.title) {
-                    switch model.firewall.state {
+                    switch model.firewall {
                     case .working: ProgressView().controlSize(.small)
-                    case .off: Button("Turn On") { model.turnOnFirewall() }
+                    case .off: Button("Turn On") { model.mode = .firewall }
                     case .outdated, .failed:
-                        Button("Reinstall") { model.turnOnFirewall() }
+                        Button("Reinstall") { model.mode = .firewall }
                         Button("Remove Helper…") { confirmsRemoval = true }
                     case .running: Button("Remove Helper…") { confirmsRemoval = true }
                     }
@@ -38,10 +36,7 @@ private struct FirewallSettings: View {
                 Text(status.detail).font(.callout).foregroundStyle(.secondary)
             }
             Section {
-                Picker("Mode", selection: $model.preferences.mode) {
-                    Text("Monitor").tag(FirewallPolicy.Mode.monitor)
-                    Text("Firewall").tag(FirewallPolicy.Mode.firewall)
-                }
+                ModePicker().disabled(!model.canChangeMode)
                 Picker("Apps without a rule", selection: $model.preferences.defaultAction) {
                     Text("Ask").tag(FirewallPolicy.DefaultAction.ask)
                     Text("Allow").tag(FirewallPolicy.DefaultAction.allow)
@@ -53,18 +48,14 @@ private struct FirewallSettings: View {
                 }
             }
             Section {
-                Toggle(isOn: $opensAtLogin) {
+                Toggle(isOn: Binding(get: { model.opensAtLogin }, set: { model.setOpensAtLogin($0) })) {
                     Text("Open NetWatch at login")
-                    Text("While NetWatch is closed it cannot ask, so apps without a rule are blocked.")
-                }
-                .onChange(of: opensAtLogin) { _, opens in
-                    if opens { try? SMAppService.mainApp.register() } else { try? SMAppService.mainApp.unregister() }
-                    opensAtLogin = SMAppService.mainApp.status == .enabled
+                    Text("Only the small background part opens. While it is not running, apps without a rule are blocked instead of asked about.")
                 }
             }
         }
         .confirmationDialog("Remove the firewall helper?", isPresented: $confirmsRemoval) {
-            Button("Remove", role: .destructive) { Task { await model.firewall.remove() } }
+            Button("Remove", role: .destructive) { model.removeHelper() }
         } message: {
             Text("Connections will no longer be blocked. Rules and history are kept. Do this before deleting the app.")
         }
@@ -72,7 +63,7 @@ private struct FirewallSettings: View {
 }
 
 private struct MapSettings: View {
-    @Environment(AppModel.self) private var model
+    @Environment(DashboardModel.self) private var model
     @State private var choosesDatabase = false
 
     var body: some View {
@@ -115,7 +106,7 @@ private struct MapSettings: View {
 }
 
 private struct HistorySettings: View {
-    @Environment(AppModel.self) private var model
+    @Environment(DashboardModel.self) private var model
     @State private var confirmsClear = false
 
     var body: some View {

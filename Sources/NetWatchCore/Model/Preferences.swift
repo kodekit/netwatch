@@ -1,31 +1,30 @@
 import Foundation
-import NetWatchCore
 
-/// User settings, stored as one JSON value. New fields must decode when missing.
-nonisolated struct Preferences: Codable, Equatable, Sendable {
-    var mode = FirewallPolicy.Mode.monitor
-    var isPaused = false
-    var defaultAction = FirewallPolicy.DefaultAction.ask
-    var allowsAppleSoftware = true
-    var retentionDays = 7
-    var looksUpHostNames = false
-    var usesOnlineMap = true
-    var mapStyleLight = Self.defaultLightStyle
-    var mapStyleDark = Self.defaultDarkStyle
-    var showsOrigin = true
+/// User settings, kept by the agent as one JSON value. New fields must decode when missing.
+public struct Preferences: Codable, Equatable, Sendable {
+    public var mode = FirewallPolicy.Mode.monitor
+    public var isPaused = false
+    public var defaultAction = FirewallPolicy.DefaultAction.ask
+    public var allowsAppleSoftware = true
+    public var retentionDays = 7
+    public var looksUpHostNames = false
+    public var usesOnlineMap = true
+    public var mapStyleLight = Self.defaultLightStyle
+    public var mapStyleDark = Self.defaultDarkStyle
+    public var showsOrigin = true
     /// ISO country code for the "This Mac" marker; nil uses the region set in System Settings.
-    var originCountry: String?
+    public var originCountry: String?
     /// GeoLite2 City or DB-IP City file chosen by the user.
-    var cityDatabase: URL?
-    var hasCompletedSetup = false
+    public var cityDatabase: URL?
+    public var hasCompletedSetup = false
 
-    static let defaultLightStyle = "https://tiles.openfreemap.org/styles/positron"
-    static let defaultDarkStyle = "https://tiles.openfreemap.org/styles/dark"
+    public static let defaultLightStyle = "https://tiles.openfreemap.org/styles/positron"
+    public static let defaultDarkStyle = "https://tiles.openfreemap.org/styles/dark"
     private static let key = "preferences"
 
-    init() {}
+    public init() {}
 
-    init(from decoder: any Decoder) throws {
+    public init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         func read<T: Decodable>(_ key: CodingKeys, _ fallback: T) -> T {
             (try? values.decodeIfPresent(T.self, forKey: key)) ?? fallback
@@ -46,16 +45,16 @@ nonisolated struct Preferences: Codable, Equatable, Sendable {
         hasCompletedSetup = read(.hasCompletedSetup, defaults.hasCompletedSetup)
     }
 
-    static func load() -> Preferences {
+    public static func load() -> Preferences {
         guard let data = UserDefaults.standard.data(forKey: key) else { return Preferences() }
         return (try? JSONDecoder().decode(Preferences.self, from: data)) ?? Preferences()
     }
 
-    func save() {
+    public func save() {
         UserDefaults.standard.set(try? JSONEncoder().encode(self), forKey: Self.key)
     }
 
-    func policy(rules: [Rule]) -> FirewallPolicy {
+    public func policy(rules: [Rule]) -> FirewallPolicy {
         FirewallPolicy(mode: mode, isPaused: isPaused, defaultAction: defaultAction,
                        allowsAppleSoftware: allowsAppleSoftware, rules: rules)
     }

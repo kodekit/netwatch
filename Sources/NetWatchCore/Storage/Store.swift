@@ -171,8 +171,8 @@ public actor Store {
 }
 
 /// Totals for one time range, ready for display.
-public struct TrafficSummary: Equatable, Sendable {
-    public struct Entry: Equatable, Identifiable, Sendable {
+public struct TrafficSummary: Codable, Equatable, Sendable {
+    public struct Entry: Codable, Equatable, Identifiable, Sendable {
         public var key: String
         public var bytesIn: UInt64
         public var bytesOut: UInt64
@@ -180,7 +180,7 @@ public struct TrafficSummary: Equatable, Sendable {
         public var total: UInt64 { bytesIn + bytesOut }
     }
 
-    public struct Bar: Equatable, Sendable {
+    public struct Bar: Codable, Equatable, Sendable {
         public var bytesIn: UInt64 = 0
         public var bytesOut: UInt64 = 0
     }

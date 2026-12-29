@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 
 /// The event list as a sortable table, with export.
 struct ConnectionsPage: View {
-    @Environment(AppModel.self) private var model
+    @Environment(DashboardModel.self) private var model
     @State private var order = [KeyPathComparator(\Connection.lastSeen, order: .reverse)]
     @State private var export: ExportFile?
     @State private var confirmsClear = false
@@ -78,7 +78,7 @@ struct ConnectionsPage: View {
     }
 }
 
-extension AppModel {
+extension DashboardModel {
     /// Limits the table to the selected app; any other selection keeps the full list.
     var selectedAppConnections: [Connection] {
         if case .app(let key)? = selection { connections(of: key) } else { connections }

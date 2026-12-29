@@ -1,36 +1,24 @@
 import Foundation
 import NetWatchCore
-import Observation
 
 /// Installs and removes the firewall helper, keeps the connection to it, and reports its real state.
-@Observable
 final class FirewallController {
-    enum State: Equatable {
-        case off
-        case working
-        case running
-        /// Installed, but by another copy or version of the app.
-        case outdated
-        case failed(String)
-    }
-
-    private(set) var state = State.off
+    private(set) var state = FirewallState.off
     /// Called when the helper connects or disconnects.
-    @ObservationIgnored var onChange: (() -> Void)?
+    var onChange: (() -> Void)?
     /// The policy to send when connecting.
-    @ObservationIgnored var policy: () -> FirewallPolicy = { FirewallPolicy() }
-    @ObservationIgnored let link = HelperLink()
+    var policy: () -> FirewallPolicy = { FirewallPolicy() }
+    let link = HelperLink()
 
     private static let service = "/Library/LaunchDaemons/\(Identifiers.helper).plist"
 
     init() {
         link.onDisconnect = { [weak self] in Task { await self?.reconnect() } }
-        link.onProblem = { [weak self] message in self?.update(message.map(State.failed) ?? .running) }
+        link.onProblem = { [weak self] message in self?.update(message.map(FirewallState.failed) ?? .running) }
     }
 
     /// The helper is connected. It may still report a problem, in which case the state says so.
     private(set) var isConnected = false
-    var isRunning: Bool { state == .running }
 
     func connect() async {
         guard FileManager.default.fileExists(atPath: Self.service) else { return update(.off) }
@@ -95,7 +83,7 @@ final class FirewallController {
                                                          : text.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
-    private func update(_ new: State) {
+    private func update(_ new: FirewallState) {
         guard new != state else { return }
         state = new
         onChange?()

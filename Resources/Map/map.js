@@ -92,6 +92,16 @@
                    paint: { ...paint, "line-dasharray": [1, 2] } });
   }
 
+  /// The endpoint whose line is at a point on screen, allowing for an imprecise click. Null if there is none.
+  function endpointAt({ x, y }) {
+    if (!arcSource()) return null;
+    for (const reach of [2, 8]) {
+      const [hit] = map.queryRenderedFeatures([[x - reach, y - reach], [x + reach, y + reach]], { layers: ["arcs-out", "arcs-in"] });
+      if (hit) return hit.properties.id;
+    }
+    return null;
+  }
+
   function markerFor(endpoint) {
     let entry = markers.get(endpoint.id);
     if (entry) return entry;
@@ -186,6 +196,8 @@
         container: "map", style: url ?? offlineStyle(), center: [10, 30], zoom: 1.2, minZoom: .5, maxZoom: 9,
         attributionControl: false, dragRotate: false, pitchWithRotate: false, fadeDuration: 0,
         renderWorldCopies: false,
+        // Enough to pan back without loading again; the default keeps several screens per zoom level.
+        maxTileCacheSize: 24,
         // Keeps Macs with two graphics processors on the efficient one.
         canvasContextAttributes: { powerPreference: "low-power" },
       });
@@ -205,7 +217,8 @@
       map.addControl(new maplibregl.AttributionControl({ compact: false }), "bottom-left");
       map.on("style.load", addLayers);
       map.on("moveend", placeLabels);
-      map.on("click", () => report("select", null));
+      map.on("click", (event) => report("select", endpointAt(event.point)));
+      map.on("mousemove", (event) => { map.getCanvas().style.cursor = endpointAt(event.point) ? "pointer" : ""; });
       map.once("idle", () => report("ready"));
       // A failed style means no base map at all; single failed tiles are left alone.
       map.on("error", (event) => {

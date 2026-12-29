@@ -8,19 +8,33 @@ OUT=screenshots; mkdir -p $OUT
 DOMAIN=io.github.kodekit.netwatch
 DB="$HOME/Library/Application Support/NetWatch/netwatch.sqlite"
 
-launch() { # page  extra arguments…
-  local page=$1; shift
-  open -n dist/NetWatch.app --stdout "$PWD/$OUT/app.log" --stderr "$PWD/$OUT/app.log" \
-    --args -page "$page" -ApplePersistenceIgnoreState YES "$@"
-  for _ in {1..20}; do PID=$(pgrep -x NetWatch) && return; sleep 0.5; done
-  echo "NetWatch did not start" >&2; exit 1
+DASHBOARD="dist/NetWatch.app/Contents/Helpers/NetWatch Dashboard.app"
+
+# Opens NetWatch the way a user does, which opens the dashboard. PID is the dashboard, AGENT the background app.
+launch() { # page
+  open dist/NetWatch.app --args -page "$1" -ApplePersistenceIgnoreState YES
+  for _ in {1..40}; do AGENT=$(pgrep -x NetWatch) && PID=$(pgrep -x NetWatchDashboard) && return; sleep 0.5; done
+  echo "NetWatch did not start" >&2; ps -ax | grep -i '[n]etwatch'; exit 1
+}
+# Sample data needs only the dashboard.
+sample_view() { # page
+  open -n "$DASHBOARD" --args -page "$1" -ApplePersistenceIgnoreState YES -SampleData YES
+  for _ in {1..40}; do PID=$(pgrep -x NetWatchDashboard) && return; sleep 0.5; done
+  echo "The dashboard did not start" >&2; exit 1
+}
+check() { # description, then a command that must succeed
+  local what=$1; shift
+  if "$@"; then echo "PASS: $what"; else echo "error: MISS: $what" >&2; FAILED=1; fi
 }
 capture() { # name  seconds to wait
   sleep "$2"
-  kill -0 "$PID" || { echo "NetWatch exited early" >&2; cat $OUT/app.log; exit 1; }
+  kill -0 "$PID" || { echo "The dashboard exited early" >&2; exit 1; }
   screencapture -x "$OUT/$1.png"
 }
-quit() { kill "$PID"; while kill -0 "$PID" 2>/dev/null; do sleep 0.2; done; }
+quit() {
+  pkill -x NetWatchDashboard || true; pkill -x NetWatch || true
+  while pgrep -x 'NetWatch|NetWatchDashboard' >/dev/null; do sleep 0.2; done
+}
 
 # First run shows the setup sheet.
 launch Map; capture 0-first-run 15; quit
@@ -39,15 +53,22 @@ traffic() {
 traffic & TRAFFIC=$!
 trap 'kill $TRAFFIC 2>/dev/null || true' EXIT
 launch Map; capture 1-live-map 30
-echo "== resources while showing the live map"
-ps -axo pid,ppid,%cpu,rss,time,comm | grep -E 'NetWatch|nettop|WebContent|WebKit' | grep -v grep | tee $OUT/resources.txt
-# Processor time used over ten seconds, window visible and then closed.
-cpu() { local a b; a=$(seconds); sleep 10; b=$(seconds); echo "$1: $(echo "($b - $a) * 10" | bc)% of one core" | tee -a $OUT/resources.txt; }
-seconds() { ps -o time= -p "$PID" | awk -F: '{print $1 * 60 + $2}'; }
-cpu "NetWatch, map visible"
-sample "$PID" 5 -file $OUT/sample.txt >/dev/null 2>&1 || true
+scripts/memory.sh "dashboard open, showing the map" | tee $OUT/resources.txt
+# Processor time used over ten seconds.
+cpu() { local a b; a=$(seconds "$1"); sleep 10; b=$(seconds "$1"); echo "$2: $(echo "($b - $a) * 10" | bc)% of one core" | tee -a $OUT/resources.txt; }
+seconds() { ps -o time= -p "$1" | awk -F: '{print $1 * 60 + $2}'; }
+cpu "$PID" "dashboard, map visible"
 osascript -e 'tell application "System Events" to keystroke "w" using command down' || true
-sleep 3; cpu "NetWatch, window closed"
+sleep 5
+check "closing the window ends the dashboard" test -z "$(pgrep -x NetWatchDashboard)"
+check "the background app keeps running" kill -0 "$AGENT"
+scripts/memory.sh "dashboard closed" | tee -a $OUT/resources.txt
+cpu "$AGENT" "background app, dashboard closed"
+BEFORE=$(sqlite3 "$DB" 'SELECT COALESCE(SUM(bytes_in), 0) FROM traffic'); sleep 12
+check "traffic is recorded while the dashboard is closed" test "$(sqlite3 "$DB" 'SELECT COALESCE(SUM(bytes_in), 0) FROM traffic')" -gt "$BEFORE"
+open dist/NetWatch.app; sleep 6
+check "opening NetWatch again shows the dashboard" pgrep -xq NetWatchDashboard
+check "there is one background app" test "$(pgrep -x NetWatch)" = "$AGENT"
 quit
 launch Connections; capture 2-live-connections 12
 # The rule switch: a click saves a rule, a second click removes it.
@@ -71,9 +92,9 @@ if (( EVENTS == 0 || BYTES == 0 )); then
 fi
 
 # Sample data, which shows states the runner cannot produce.
-launch Map -SampleData YES; capture 3-sample-map 14; quit
-launch Rules -SampleData YES; capture 4-sample-rules 6; quit
+sample_view Map; capture 3-sample-map 14; quit
+sample_view Rules; capture 4-sample-rules 6; quit
 osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true' || true
-launch Map -SampleData YES; capture 5-sample-map-dark 14; quit
-log show --last 3m --style compact --info --debug --predicate "subsystem == '$DOMAIN'" | tail -40 | tee $OUT/unified.log
+sample_view Map; capture 5-sample-map-dark 14; quit
+log show --last 5m --style compact --info --debug --predicate "subsystem BEGINSWITH '$DOMAIN'" | tail -40 | tee $OUT/unified.log
 exit $FAILED

@@ -3,8 +3,8 @@ import SwiftUI
 
 /// First run: says what NetWatch does and lets the user pick a mode.
 struct SetupView: View {
-    @Environment(AppModel.self) private var model
-    @State private var mode = FirewallPolicy.Mode.firewall
+    @Environment(DashboardModel.self) private var model
+    @State private var mode = OperatingMode.firewall
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -14,8 +14,8 @@ struct SetupView: View {
                     .foregroundStyle(.secondary)
             }
             Picker("Mode", selection: $mode) {
-                choice("Monitor", "Record connections and never block. A good way to start.").tag(FirewallPolicy.Mode.monitor)
-                choice("Firewall", "Enforce your rules and ask about apps that have none.").tag(FirewallPolicy.Mode.firewall)
+                choice("Monitor", "Record connections and never block. A good way to start.").tag(OperatingMode.monitor)
+                choice("Firewall", "Enforce your rules and ask about apps that have none.").tag(OperatingMode.firewall)
             }
             .pickerStyle(.radioGroup)
             .labelsHidden()
@@ -42,8 +42,7 @@ struct SetupView: View {
     }
 
     private func finish() {
-        model.preferences.mode = mode
         model.preferences.hasCompletedSetup = true
-        if mode == .firewall { model.turnOnFirewall() }
+        model.mode = mode
     }
 }

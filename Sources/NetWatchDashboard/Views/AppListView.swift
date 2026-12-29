@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Left column: every app that used the network, with its rule and recent destinations.
 struct AppListView: View {
-    @Environment(AppModel.self) private var model
+    @Environment(DashboardModel.self) private var model
     @State private var expanded: Set<String> = []
     /// Positions while the pointer is over the list, so that a row cannot move away just before a click.
     @State private var heldOrder: [String: Int]?
@@ -136,7 +136,7 @@ private struct ActivityMeter: View {
 /// Shows and changes the app-wide rule: block on the left, allow on the right, neither side lit without a rule.
 /// Clicking the lit side removes the rule. The shortcut menu holds the less common choices.
 struct RuleSwitch: View {
-    @Environment(AppModel.self) private var model
+    @Environment(DashboardModel.self) private var model
     let app: AppIdentity
     let rule: Rule?
 
@@ -197,7 +197,7 @@ private struct DestinationRowView: View {
 
 /// Received above the line, sent below, over the selected time range.
 private struct HistoryView: View {
-    @Environment(AppModel.self) private var model
+    @Environment(DashboardModel.self) private var model
 
     var body: some View {
         @Bindable var model = model

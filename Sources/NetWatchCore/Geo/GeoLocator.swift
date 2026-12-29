@@ -38,6 +38,14 @@ public final class GeoLocator: @unchecked Sendable {
         self.countryPoints = try JSONDecoder().decode([String: [Double]].self, from: Data(contentsOf: countryPoints))
     }
 
+    /// The user's city database if there is one that works, otherwise the country database of the app.
+    public static func bundled(in resources: URL?, cityDatabase: URL?) -> GeoLocator? {
+        guard let folder = resources?.appending(path: "Geo") else { return nil }
+        let countries = folder.appending(path: "countries.json")
+        if let cityDatabase, let locator = try? GeoLocator(database: cityDatabase, countryPoints: countries) { return locator }
+        return try? GeoLocator(database: folder.appending(path: "country.mmdb"), countryPoints: countries)
+    }
+
     /// Nil for private addresses and for public ones the database does not cover.
     public func place(for address: IPAddress) -> Place? {
         if let hit = lock.withLock({ cache[address] }) { return hit }

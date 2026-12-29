@@ -1,11 +1,43 @@
 import Foundation
 import NetWatchCore
 
-/// Invented traffic for screenshots and interface work. Start the app with `-SampleData YES`.
-/// It never touches real history, and the status bar says that sample data is showing.
-nonisolated enum SampleData {
+/// Answers like the agent, with invented traffic, for screenshots and interface work.
+/// Start the dashboard with `-SampleData YES`. It never touches real history, and the status bar says what is showing.
+actor SampleAgent: AgentClient {
     static var isRequested: Bool { UserDefaults.standard.bool(forKey: "SampleData") }
 
+    private var store: Store?
+    private var pipeline: ActivityPipeline?
+    private var preferences = { var sample = Preferences(); sample.hasCompletedSetup = true; return sample }()
+
+    @MainActor func start() {}
+
+    func send(_ request: AgentRequest) async throws -> AgentReply {
+        let (store, pipeline) = try await loaded()
+        var activity: ActivitySnapshot?, events: [Connection]?
+        switch request {
+        case .observe(let seconds, let bars): activity = try await pipeline.snapshot(since: .now.addingTimeInterval(-seconds), bars: bars)
+        case .events(let seconds): events = try await store.events(since: .now.addingTimeInterval(-seconds))
+        case .saveRule(let rule): try await store.save(rule)
+        case .deleteRule(let id): try await store.deleteRule(id)
+        case .setPreferences(let new): preferences = new
+        default: break
+        }
+        return AgentReply(build: "", preferences: preferences, rules: try await store.rules(), firewall: .off, opensAtLogin: false,
+                          activity: activity, events: events)
+    }
+
+    private func loaded() async throws -> (Store, ActivityPipeline) {
+        if let store, let pipeline { return (store, pipeline) }
+        let store = try Store(url: nil), locator = GeoLocator.bundled(in: AppBundle.resources, cityDatabase: nil)
+        let pipeline = ActivityPipeline(store: store, locator: locator)
+        (self.store, self.pipeline) = (store, pipeline)
+        try await pipeline.ingest(reports: SampleData.load(into: store, locator: locator), isBaseline: true)
+        return (store, pipeline)
+    }
+}
+
+nonisolated enum SampleData {
     private struct App { var name: String; var path: String; var key: String; var traffic: [(host: String, address: String, mb: Double)] }
 
     private static let apps = [

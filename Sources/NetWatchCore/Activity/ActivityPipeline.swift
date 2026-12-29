@@ -1,20 +1,7 @@
 import Foundation
-import NetWatchCore
-
-/// Bytes per second.
-nonisolated struct Rate: Equatable, Sendable {
-    var bytesIn: Double = 0
-    var bytesOut: Double = 0
-}
-
-/// What the interface shows, computed off the main thread.
-nonisolated struct ActivitySnapshot: Sendable {
-    var connections: [Connection] = []
-    var summary = TrafficSummary()
-}
 
 /// Takes samples from the monitor and decisions from the firewall helper, keeps the live list, and writes history to the store.
-actor ActivityPipeline {
+public actor ActivityPipeline {
     private let store: Store
     private let locator: GeoLocator?
     private let resolver = AppResolver()
@@ -36,22 +23,22 @@ actor ActivityPipeline {
     private var recentBytes: [String: (bytesIn: UInt64, bytesOut: UInt64)] = [:]
     private var lastRates = Date.now
 
-    init(store: Store, locator: GeoLocator?) {
+    public init(store: Store, locator: GeoLocator?) {
         self.store = store
         self.locator = locator
     }
 
-    func setPolicy(_ policy: FirewallPolicy) {
+    public func setPolicy(_ policy: FirewallPolicy) {
         engine = RuleEngine(policy: policy)
     }
 
-    func setFirewall(isConnected: Bool) {
+    public func setFirewall(isConnected: Bool) {
         isFirewallConnected = isConnected
         if !isConnected { decisions.removeAll(); held.removeAll() }
     }
 
     /// A complete list of current sockets from the monitor. Anything missing has closed.
-    func ingest(samples: [SocketSample]) async throws {
+    public func ingest(samples: [SocketSample]) async throws {
         let now = Date.now
         let reports = samples.map { sample in
             var connection = Connection(
@@ -78,7 +65,7 @@ actor ActivityPipeline {
 
     /// Decisions from the firewall helper.
     /// `isBaseline` lists connections whose traffic is already in the history.
-    func ingest(reports: [Connection], isBaseline: Bool = false) async throws {
+    public func ingest(reports: [Connection], isBaseline: Bool = false) async throws {
         for report in reports {
             decisions[report.id] = report
             if report.decision == .unconfirmed { held.insert(report.id) } else { held.remove(report.id) }
@@ -94,12 +81,17 @@ actor ActivityPipeline {
         try await save(changed: ids, important: important, deltas: tracker.apply(reports, isBaseline: isBaseline), at: .now)
     }
 
-    func setHost(_ host: String, for address: IPAddress) {
+    public func setHost(_ host: String, for address: IPAddress) {
         tracker.setHost(host, for: address)
     }
 
+    /// Open connections to addresses that have no name yet.
+    public var unnamedAddresses: [IPAddress] {
+        tracker.connections.values.filter { $0.remoteHost == nil && $0.isOpen }.compactMap(\.remoteAddress)
+    }
+
     /// Forgets live state, for clearing history.
-    func reset() {
+    public func reset() {
         tracker.removeAll()
         unsaved.removeAll()
         recentBytes.removeAll()
@@ -107,7 +99,7 @@ actor ActivityPipeline {
     }
 
     /// Rates per app since the previous call.
-    func takeRates() -> [String: Rate] {
+    public func takeRates() -> [String: Rate] {
         let now = Date.now
         let elapsed = max(now.timeIntervalSince(lastRates), 0.5)
         lastRates = now
@@ -115,7 +107,7 @@ actor ActivityPipeline {
         return recentBytes.mapValues { Rate(bytesIn: Double($0.bytesIn) / elapsed, bytesOut: Double($0.bytesOut) / elapsed) }
     }
 
-    func snapshot(since start: Date, bars: Int) async throws -> ActivitySnapshot {
+    public func snapshot(since start: Date, bars: Int) async throws -> ActivitySnapshot {
         let live = tracker.connections.values.filter { $0.isOpen || $0.lastSeen >= start }
         return ActivitySnapshot(connections: live.sorted { ($0.lastSeen, $0.id) > ($1.lastSeen, $1.id) },
                                 summary: try await store.summary(since: start, bars: bars))
