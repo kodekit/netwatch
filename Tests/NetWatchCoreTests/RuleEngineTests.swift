@@ -48,6 +48,24 @@ import Testing
         #expect(engine([], fallback: .block, apple: true).evaluate(flow(apple: false)).verdict == .block)
     }
 
+    @Test func everythingIsAllowedUntilBlocked() {
+        let engine = RuleEngine(policy: FirewallPolicy(mode: .firewall, rules: [Rule(appKey: safari, action: .block)]))
+        #expect(engine.evaluate(flow()).verdict == .block)
+        #expect(RuleEngine(policy: FirewallPolicy(mode: .firewall)).evaluate(flow()).verdict == .allow)
+    }
+
+    @Test func onlyOldSettingsLoseAsk() throws {
+        func decoded(_ json: String) throws -> Preferences { try JSONDecoder().decode(Preferences.self, from: Data(json.utf8)) }
+        let old = try decoded(#"{"mode":"firewall","defaultAction":"ask"}"#)
+        #expect(old.defaultAction == .allow)
+        #expect(old.mode == .firewall)
+        #expect(try decoded(#"{"defaultAction":"block"}"#).defaultAction == .block)
+        // Chosen after the update, so it stays.
+        var chosen = old
+        chosen.defaultAction = .ask
+        #expect(try JSONDecoder().decode(Preferences.self, from: JSONEncoder().encode(chosen)).defaultAction == .ask)
+    }
+
     @Test func rulesOverrideTheAppleAllowance() {
         let block = Rule(appKey: safari, action: .block)
         #expect(engine([block], apple: true).evaluate(flow(apple: true)).verdict == .block)

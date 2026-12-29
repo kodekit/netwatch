@@ -33,7 +33,7 @@ answer() { # Allow or Block, in the question panel
   limit 15 osascript -l JavaScript scripts/click.js 3 $([[ $1 == Allow ]] && echo -47 || echo -113) -29
 }
 
-for name in allowme blockme askme stayer listener; do clang -Wno-everything -o "$T/$name" Tests/Firewall/client.c || exit 1; done
+for name in allowme blockme askme newcomer stayer listener; do clang -Wno-everything -o "$T/$name" Tests/Firewall/client.c || exit 1; done
 swiftc -o "$T/modern" Tests/Firewall/modern.swift && cp "$T/modern" "$T/modernblock" || exit 1
 ditto dist/NetWatch.app $APP
 sudo python3 Tests/Firewall/peer.py 7001 > "$T/peer.log" 2>&1 &
@@ -55,9 +55,14 @@ speed "without the firewall"
 ( "$T/listener" listen 7001 ) > "$T/listen-before.log"; expect "incoming call accepted" ^accepted cat "$T/listen-before.log"
 
 echo "== install"
+# As left behind by version 0.3, whose default was to ask.
+sudo mkdir -p "/Library/Application Support/NetWatch"
+echo '{"mode":"firewall","isPaused":false,"defaultAction":"ask","allowsAppleSoftware":true,"rules":[]}' | sudo tee "/Library/Application Support/NetWatch/policy.json" >/dev/null
 sudo $APP/Contents/Resources/helper.sh install $APP || exit 1
-(sleep 280; sudo $APP/Contents/Resources/helper.sh remove) & # Never leave the machine cut off.
+(sleep 360; sudo $APP/Contents/Resources/helper.sh remove) & # Never leave the machine cut off.
 sudo cat "/Library/Application Support/NetWatch/client-requirement"
+expect "nothing is blocked before NetWatch connects" ^connected "$T/newcomer" tcp 1.1.1.1 443
+# Settings of version 0.3 too.
 preferences '{"hasCompletedSetup":true,"mode":"firewall","defaultAction":"ask"}'
 (while sleep 0.5; do date +%T; netstat -anv -p tcp | grep -v LISTEN; done > "$T/sockets.log") & SOCKETS=$!
 start Connections 6
@@ -91,7 +96,31 @@ for port in 7001 7002; do # IPv4, IPv6
 done
 speed "with the firewall"
 
+echo "== apps without a rule, after an update from version 0.3"
+without_a_rule() {
+  expect "TCP without a rule, NetWatch $1" ^connected "$T/newcomer" tcp 1.1.1.1 443
+  expect "UDP without a rule, NetWatch $1" ^answered "$T/newcomer" udp 1.1.1.1 53
+  expect "IPv6 without a rule, NetWatch $1" ^connected "$T/newcomer" tcp fd66::2 80
+  expect "blocked app, NetWatch $1" refused "$T/blockme" tcp 1.1.1.1 443
+}
+without_a_rule open
+quit; without_a_rule closed
+sudo pkill -9 -f netwatch.helper; sleep 6; without_a_rule "closed and helper restarted"
+
+echo "== a helper that was stopped by hand"
+sudo launchctl bootout system/$DOMAIN.helper; sleep 2
+expect "nothing is blocked without the helper" ^connected "$T/blockme" tcp 1.1.1.1 443
+start Connections 6; limit 10 screencapture -x "$OUT/6-helper-stopped.png"
+limit 15 osascript -l JavaScript scripts/click.js 0 289 -29; sleep 4
+if pgrep -f 'administrator privileges' >/dev/null; then pass "Update asks for the password"; else miss "Update asks for the password"; fi
+pkill -f 'administrator privileges'; quit
+sudo $APP/Contents/Resources/helper.sh install $APP; start Connections 6
+expect "blocked again after the update" refused "$T/blockme" tcp 1.1.1.1 443
+expect "allowed after the update" ^connected "$T/newcomer" tcp 1.1.1.1 443
+quit
+
 echo "== ask"
+preferences '{"version":2,"hasCompletedSetup":true,"mode":"firewall","defaultAction":"ask"}'; start Connections 6
 # First answer what the machine itself asked, so that the next question is ours.
 for _ in 1 2 3 4 5 6; do [[ $(answer Allow) == clicked* ]] || break; sleep 1; done
 for choice in Allow Block; do

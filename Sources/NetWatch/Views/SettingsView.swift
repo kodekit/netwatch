@@ -37,10 +37,17 @@ private struct FirewallSettings: View {
             }
             Section {
                 ModePicker().disabled(!model.canChangeMode)
-                Picker("Apps without a rule", selection: $model.preferences.defaultAction) {
-                    Text("Ask").tag(FirewallPolicy.DefaultAction.ask)
+                Picker(selection: $model.preferences.defaultAction) {
                     Text("Allow").tag(FirewallPolicy.DefaultAction.allow)
+                    Text("Ask").tag(FirewallPolicy.DefaultAction.ask)
                     Text("Block").tag(FirewallPolicy.DefaultAction.block)
+                } label: {
+                    Text("Apps without a rule")
+                    switch model.preferences.defaultAction {
+                    case .allow: Text("Every app can connect until you block it.")
+                    case .ask: Text("While NetWatch is not running it cannot ask, so these apps are blocked.")
+                    case .block: Text("Only apps you allow can connect.")
+                    }
                 }
                 Toggle(isOn: $model.preferences.allowsAppleSoftware) {
                     Text("Allow Apple software without a rule")
@@ -50,7 +57,7 @@ private struct FirewallSettings: View {
             Section {
                 Toggle(isOn: Binding(get: { model.opensAtLogin }, set: { model.setOpensAtLogin($0) })) {
                     Text("Open NetWatch at login")
-                    Text("Only the small background part opens. While it is not running, apps without a rule are blocked instead of asked about.")
+                    Text("Only the small background part opens. Your rules apply even while it is not running.")
                 }
             }
         }

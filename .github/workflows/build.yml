@@ -70,7 +70,7 @@ jobs:
         timeout-minutes: 10
       - name: Enforce rules on live connections
         run: scripts/ci-firewall.sh
-        timeout-minutes: 7
+        timeout-minutes: 9
       # Development branches also print small copies to the log, for reviewers without artifact access.
       - name: Print screenshots
         if: always() && startsWith(github.ref_name, 'claude/')

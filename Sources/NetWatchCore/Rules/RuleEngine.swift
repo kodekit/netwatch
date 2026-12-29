@@ -31,8 +31,9 @@ public struct FirewallPolicy: Codable, Equatable, Sendable {
         case firewall
     }
 
+    /// What happens to connections that no rule covers.
     public enum DefaultAction: String, Codable, Sendable, CaseIterable {
-        case ask, allow, block
+        case allow, ask, block
     }
 
     public var mode: Mode
@@ -46,7 +47,7 @@ public struct FirewallPolicy: Codable, Equatable, Sendable {
     /// Whether connections have to be checked at all.
     public var isEnforced: Bool { mode == .firewall && !isPaused }
 
-    public init(mode: Mode = .monitor, isPaused: Bool = false, defaultAction: DefaultAction = .ask,
+    public init(mode: Mode = .monitor, isPaused: Bool = false, defaultAction: DefaultAction = .allow,
                 allowsAppleSoftware: Bool = true, rules: [Rule] = []) {
         self.mode = mode
         self.isPaused = isPaused

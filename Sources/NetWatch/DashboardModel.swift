@@ -31,7 +31,7 @@ enum Selection: Hashable {
 }
 
 enum StateFilter: String, CaseIterable, Identifiable {
-    case all = "All", allowed = "Allowed", blocked = "Blocked", ask = "Ask"
+    case all = "All", allowed = "Allowed", blocked = "Blocked", noRule = "No Rule"
     var id: Self { self }
 }
 
@@ -226,7 +226,7 @@ final class DashboardModel {
             case .all: true
             case .allowed: row.rule?.action == .allow
             case .blocked: row.rule?.action == .block
-            case .ask: row.rule == nil
+            case .noRule: row.rule == nil
             }
             return matchesState && matchesSearch(row)
         }

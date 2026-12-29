@@ -32,6 +32,8 @@ install)
   [ -n "$REQUIREMENT" ] || { echo "Could not read the app's signature" >&2; exit 1; }
   stop
   mkdir -p /Library/PrivilegedHelperTools "$DATA"
+  # Decisions of the previous version. NetWatch sends the current ones when it connects; until then nothing is blocked.
+  rm -f "$DATA/policy.json"
   chown root:wheel "$DATA"; chmod 755 "$DATA"
   install -o root -g wheel -m 755 "$APP/Contents/MacOS/NetWatchHelper" "$TOOL"
   xattr -c "$TOOL"

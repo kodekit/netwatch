@@ -2,9 +2,11 @@ import Foundation
 
 /// User settings, kept by the agent as one JSON value. New fields must decode when missing.
 public struct Preferences: Codable, Equatable, Sendable {
+    /// Raised when saved settings have to change. Settings without a number are version 1.
+    private var version = 2
     public var mode = FirewallPolicy.Mode.monitor
     public var isPaused = false
-    public var defaultAction = FirewallPolicy.DefaultAction.ask
+    public var defaultAction = FirewallPolicy.DefaultAction.allow
     public var allowsAppleSoftware = true
     public var retentionDays = 7
     public var looksUpHostNames = false
@@ -35,6 +37,8 @@ public struct Preferences: Codable, Equatable, Sendable {
         mode = read(.mode, defaults.mode)
         isPaused = read(.isPaused, defaults.isPaused)
         defaultAction = read(.defaultAction, defaults.defaultAction)
+        // Version 1 saved "ask" for everyone, chosen or not. Later versions save it only when chosen.
+        if read(.version, 1) < 2 && defaultAction == .ask { defaultAction = .allow }
         allowsAppleSoftware = read(.allowsAppleSoftware, defaults.allowsAppleSoftware)
         retentionDays = read(.retentionDays, defaults.retentionDays)
         looksUpHostNames = read(.looksUpHostNames, defaults.looksUpHostNames)
