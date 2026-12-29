@@ -1,6 +1,6 @@
 #!/bin/bash
-# Tries the real filter on a disposable CI Mac with System Integrity Protection off:
-# installs an ad-hoc signed extension, approves it, and checks that a rule blocks a program.
+# Tries the real filter on a disposable CI Mac with System Integrity Protection off: installs an ad-hoc
+# signed extension, approves it, and checks that a rule blocks one connection and not another.
 # Never run this on a Mac you use; it edits the system extension database.
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -8,28 +8,68 @@ cd "$(dirname "$0")/.."
 OUT=screenshots; mkdir -p $OUT
 FILTER=io.github.kodekit.netwatch.filter
 DOMAIN=io.github.kodekit.netwatch
-DB=/Library/SystemExtensions/db.plist
-shot() { limit 10 screencapture -x "$OUT/$1.png"; }
+EXTENSIONS=/Library/SystemExtensions/db.plist
+HISTORY="$HOME/Library/Application Support/NetWatch/netwatch.sqlite"
+BREW_CURL=$(brew --prefix)/opt/curl/bin/curl
+FAILED=0
 
 # Some of these tools wait for a login prompt that nobody will answer.
 limit() { perl -e 'alarm shift; exec @ARGV' "$@"; }
+shot() { limit 10 screencapture -x "$OUT/$1.png"; }
+press() { # button name, process
+  limit 10 osascript -e "tell application \"System Events\" to tell process \"$2\" to click (first button of window 1 whose name is \"$1\")"
+}
+preferences() { defaults write $DOMAIN preferences -data "$(printf '%s' "$1" | xxd -p | tr -d '\n')"; }
+rule() { # app key, action, extra JSON
+  local id; id=$(uuidgen)
+  sqlite3 "$HISTORY" "INSERT INTO rules VALUES ('$id', CAST('{\"id\":\"$id\",\"appKey\":\"$1\",\"appName\":\"${1##*/}\",\"destination\":{\"any\":{}},\"action\":\"$2\",\"lifetime\":\"always\",\"isEnabled\":true,\"createdAt\":0$3}' AS BLOB))"
+}
+start() { open /Applications/NetWatch.app --args -page "$1" -ApplePersistenceIgnoreState YES; sleep "$2"; }
+quit() { pkill -x NetWatch; sleep 2; }
+expect() { # description, wanted exit state (ok or fail), command…
+  local what=$1 wanted=$2 got=ok; shift 2
+  "$@" >/dev/null 2>&1 || got=fail
+  if [[ $got == "$wanted" ]]; then echo "PASS: $what"; else echo "MISS: $what (wanted $wanted, got $got)"; FAILED=1; fi
+}
+web() { curl -s -m 8 -o /dev/null "$1"; }
 
-limit 10 sudo systemextensionsctl developer on </dev/null
-sudo rm -rf /Applications/NetWatch.app
 sudo ditto dist/NetWatch.app /Applications/NetWatch.app
-codesign -d --entitlements - /Applications/NetWatch.app 2>&1 | tail -20
 
-defaults delete $DOMAIN preferences 2>/dev/null
-open -n /Applications/NetWatch.app --args -page Map
-sleep 2; APP=$(pgrep -x NetWatch || echo 0)
-sleep 10
-kill -0 $APP || { echo "App was not allowed to start"; limit 40 log show --last 1m --predicate 'process == "amfid" OR (process == "kernel" AND eventMessage CONTAINS "AMFI")' | tail -15; exit 1; }
-shot f1-setup
-limit 15 osascript -e 'tell application "System Events" to tell process "NetWatch" to set frontmost to true' \
-          -e 'tell application "System Events" to key code 36'
-sleep 6
-shot f2-after-turn-on
+echo "== learn which programs this machine itself needs"
+preferences '{"hasCompletedSetup":true}'
+start Map 15; quit
+sqlite3 "$HISTORY" "SELECT DISTINCT app FROM events" | grep -v curl | while read -r key; do rule "$key" allow ""; done
+rule apple/com.apple.curl block ',"port":443'
+expect "curl reaches port 443 before the filter" ok web https://www.apple.com
+
+echo "== install"
+preferences '{"mode":"firewall","defaultAction":"ask","hasCompletedSetup":false}'
+start Map 8
+limit 10 osascript -e 'tell application "System Events" to key code 36'
+sleep 5; shot f1-approval
 limit 10 systemextensionsctl list
-echo "== database"; sudo plutil -p $DB | head -80
+# Stands in for the switch in System Settings.
+sudo plutil -replace extensions.0.state -string activated_enabled $EXTENSIONS
+sudo pkill sysextd; sleep 3
+limit 10 systemextensionsctl list
+quit; start Map 8
+limit 10 osascript -e 'tell application "System Events" to key code 36'
+sleep 6; shot f2-filter-consent
+limit 10 osascript -e 'tell application "System Events" to get name of every process whose visible is true or background only is true' | tr ',' '\n' | grep -iE 'notif|agent|config|ne' | head
+for p in UserNotificationCenter NEConfigurationAgent CoreServicesUIAgent; do press Allow $p && echo "Allowed in $p" && break; done
+sleep 8; shot f3-running
+pgrep -fl $FILTER
+
+echo "== enforce"
+expect "curl is blocked on port 443" fail web https://www.apple.com
+expect "curl is allowed on port 80 (Apple software default)" ok web http://www.apple.com
+"$BREW_CURL" -s -m 30 -o /dev/null https://example.com & ASKED=$!
+sleep 4; shot f4-ask
+press Allow NetWatch
+expect "a held connection continues after Allow" ok wait $ASKED
+sleep 3; shot f5-after-answer
+sqlite3 "$HISTORY" "SELECT app, decision, json_extract(CAST(body AS TEXT),'\$.reason'), json_extract(CAST(body AS TEXT),'\$.remotePort'), json_extract(CAST(body AS TEXT),'\$.remoteHost'), json_extract(CAST(body AS TEXT),'\$.bytesIn') FROM events WHERE app LIKE '%curl%' ORDER BY first_seen DESC LIMIT 12"
+
 echo "== log"
-limit 40 log show --last 1m --style compact --predicate 'process == "sysextd" OR process == "amfid" OR process == "NetWatch"' | grep -iE 'sysext|netwatch|error|den' | tail -40
+limit 40 log show --last 2m --style compact --predicate "subsystem BEGINSWITH '$DOMAIN' OR (process IN {'sysextd','nesessionmanager','amfid','neagent','launchd'} AND eventMessage CONTAINS 'netwatch')" | tail -45 | cut -c1-260
+exit $FAILED

@@ -31,6 +31,7 @@ struct SetupView: View {
                 Button(canBlock ? "Turn On" : "Start Monitoring") { finish(install: canBlock) }.keyboardShortcut(.defaultAction)
             }
         }
+        .onAppear { mode = model.preferences.mode }
         .fixedSize(horizontal: false, vertical: true)
         .padding(24)
         .frame(width: 460)

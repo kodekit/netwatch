@@ -57,6 +57,9 @@
     return points;
   }
 
+  /// Undefined until the style loads, and while a lost graphics context is being restored.
+  const arcSource = () => (map.style ? map.getSource("arcs") : undefined);
+
   function arcs() {
     const { origin, endpoints, selected } = current;
     if (!origin) return emptyCollection();
@@ -75,7 +78,7 @@
   }
 
   function addLayers() {
-    if (map.getSource("arcs")) return;
+    if (arcSource()) return;
     const colors = theme();
     const paint = {
       "line-color": ["match", ["get", "state"], "allowed", colors.allowed, "blocked", colors.blocked, colors.unknown],
@@ -183,7 +186,12 @@
         container: "map", style: url ?? offlineStyle(), center: [10, 30], zoom: 1.2, minZoom: .5, maxZoom: 9,
         attributionControl: false, dragRotate: false, pitchWithRotate: false, fadeDuration: 0,
         renderWorldCopies: false,
+        // Keeps Macs with two graphics processors on the efficient one.
+        canvasContextAttributes: { powerPreference: "low-power" },
       });
+      // macOS can reset graphics, for example when switching processors. MapLibre restores the map itself.
+      map.on("webglcontextlost", () => report("problem", "Graphics context lost"));
+      map.on("webglcontextrestored", () => report("problem", "Graphics context restored"));
       map.touchZoomRotate.disableRotation();
       map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom-right");
       map.addControl(new maplibregl.AttributionControl({ compact: false }), "bottom-left");
@@ -194,13 +202,13 @@
       // A failed style means no base map at all; single failed tiles are left alone.
       map.on("error", (event) => {
         report("problem", String(event.error?.message ?? event.error));
-        if (!map.isStyleLoaded() && !map.getSource("arcs")) useOfflineStyle();
+        if (!map.isStyleLoaded() && !arcSource()) useOfflineStyle();
       });
       dark.addEventListener("change", applyStyle);
     },
     update(next) {
       current = next;
-      map.getSource("arcs")?.setData(arcs());
+      arcSource()?.setData(arcs());
       drawMarkers();
       if (!fitted && next.endpoints.length) { fitted = true; fit(false); }
     },
