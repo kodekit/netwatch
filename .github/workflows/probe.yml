@@ -3,7 +3,7 @@ on: { push: { paths: ['prototype/**'] } }
 permissions: { contents: read }
 jobs:
   probe:
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
