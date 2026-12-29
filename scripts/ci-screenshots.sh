@@ -3,6 +3,7 @@
 # Fails if the app exits early or records no traffic.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+FAILED=0
 OUT=screenshots; mkdir -p $OUT
 APP=dist/NetWatch.app/Contents/MacOS/NetWatch
 DOMAIN=io.github.kodekit.netwatch
@@ -48,10 +49,15 @@ kill $TRAFFIC 2>/dev/null || true
 EVENTS=$(sqlite3 "$DB" 'SELECT COUNT(*) FROM events')
 BYTES=$(sqlite3 "$DB" 'SELECT COALESCE(SUM(bytes_in), 0) FROM traffic')
 echo "Recorded $EVENTS events and $BYTES bytes received"
-(( EVENTS > 0 && BYTES > 0 ))
+log show --last 2m --style compact --predicate "subsystem == '$DOMAIN'" | tail -20 | tee $OUT/unified.log
+if (( EVENTS == 0 || BYTES == 0 )); then
+  echo "error: no traffic was recorded" >&2
+  FAILED=1
+fi
 
 # Sample data, which shows states the runner cannot produce.
 launch Map -SampleData YES; capture 3-sample-map 14; quit
 launch Rules -SampleData YES; capture 4-sample-rules 6; quit
 osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true' || true
 launch Map -SampleData YES; capture 5-sample-map-dark 14; quit
+exit $FAILED

@@ -35,6 +35,16 @@ jobs:
       - name: Run and capture screenshots
         run: scripts/ci-screenshots.sh
         timeout-minutes: 6
+      # Development branches also print small copies to the log, for reviewers without artifact access.
+      - name: Print screenshots
+        if: always() && startsWith(github.ref_name, 'claude/')
+        run: |
+          mkdir -p small
+          for f in screenshots/*.png; do
+            sips -s format jpeg -s formatOptions 80 --resampleWidth 1600 "$f" --out "small/$(basename "$f" .png).jpg" >/dev/null
+          done
+          cp screenshots/*.txt screenshots/*.log small/ 2>/dev/null || true
+          echo "BEGIN-ARCHIVE"; tar czf - small | base64 -b 4000; echo "END-ARCHIVE"
       - name: Package
         run: ditto -c -k --keepParent dist/NetWatch.app NetWatch-intel.zip
       - uses: actions/upload-artifact@v6
