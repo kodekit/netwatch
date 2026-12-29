@@ -1,4 +1,4 @@
-name: Map diagnosis
+name: Map diagnosis 2
 on: { push: { paths: ['.github/workflows/mapdiag.yml'] } }
 permissions: { contents: read }
 jobs:
