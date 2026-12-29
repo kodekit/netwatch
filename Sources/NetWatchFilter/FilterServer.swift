@@ -38,7 +38,7 @@ final class FilterServer: NSObject, NSXPCListenerDelegate, @unchecked Sendable {
 }
 
 /// One connected app.
-private final class FilterSession: NSObject, FilterService {
+private final class FilterSession: NSObject, FilterService, @unchecked Sendable {
     private let hub: FlowHub
     private weak var connection: NSXPCConnection?
 

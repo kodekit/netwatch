@@ -60,6 +60,12 @@ public struct Evaluation: Equatable, Sendable {
     /// Shown to the user as the explanation for the decision.
     public var reason: String
     public var ruleID: UUID?
+
+    public init(verdict: Verdict, reason: String, ruleID: UUID? = nil) {
+        self.verdict = verdict
+        self.reason = reason
+        self.ruleID = ruleID
+    }
 }
 
 /// Matches flows against a policy. Immutable, so it can be swapped atomically and read from any thread.

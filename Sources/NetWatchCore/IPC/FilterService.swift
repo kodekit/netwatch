@@ -1,7 +1,7 @@
 import Foundation
 
 /// XPC contract between the app and the filter extension. Payloads are JSON so both sides can evolve.
-@objc public protocol FilterService {
+@objc public protocol FilterService: Sendable {
     /// Registers the calling app for live reports and returns the policy in force (`FirewallPolicy`).
     func attach(reply: @escaping @Sendable (Data?) -> Void)
     /// Replaces the policy and saves it, so it also applies while the app is closed.
@@ -11,7 +11,7 @@ import Foundation
 }
 
 /// Implemented by the app.
-@objc public protocol FilterClient {
+@objc public protocol FilterClient: Sendable {
     /// `[Connection]`: new, updated and closed flows since the last report.
     func report(_ connections: Data)
     /// `Connection`: a flow held until the user decides or the hold time runs out.

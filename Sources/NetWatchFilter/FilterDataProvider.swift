@@ -3,6 +3,9 @@ import Network
 import NetWatchCore
 import NetworkExtension
 
+/// The Network framework has an `IPAddress` protocol of its own.
+private typealias IPAddress = NetWatchCore.IPAddress
+
 /// Gives macOS a verdict for every new flow. Only connection metadata is used; traffic content is never requested.
 ///
 /// macOS has a single filter provider: `NEFilterControlProvider` exists on iOS only, so decisions,
@@ -16,7 +19,8 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
             self?.resumeFlow(flow, with: Self.verdict(allow: allow))
         }
         // No static rules: every flow comes to handleNewFlow.
-        apply(NEFilterSettings(rules: [], defaultAction: .filterData), completionHandler: completionHandler)
+        nonisolated(unsafe) let finish = completionHandler
+        apply(NEFilterSettings(rules: [], defaultAction: .filterData)) { finish($0) }
     }
 
     override func stopFilter(with reason: NEProviderStopReason, completionHandler: @escaping () -> Void) {
@@ -63,7 +67,7 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
             remotePort: remote.port, firstSeen: .now)
     }
 
-    private static func endpoint(_ endpoint: NWEndpoint?) -> (address: IPAddress?, host: String?, port: UInt16) {
+    private static func endpoint(_ endpoint: Network.NWEndpoint?) -> (address: IPAddress?, host: String?, port: UInt16) {
         guard case .hostPort(let host, let port)? = endpoint else { return (nil, nil, 0) }
         switch host {
         case .ipv4(let address): return (IPAddress(bytes: Array(address.rawValue)), nil, port.rawValue)
