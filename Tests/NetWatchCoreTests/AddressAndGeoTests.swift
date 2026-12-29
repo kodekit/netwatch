@@ -47,7 +47,7 @@ private func ip(_ text: String) throws -> IPAddress {
 
     @Test(arguments: [("193.252.117.1", "FR"), ("150.65.7.130", "JP"), ("200.160.2.3", "BR"), ("2001:200::1", "JP")])
     func findsCountry(address: String, code: String) throws {
-        let place = try #require(locator.place(for: ip(address)))
+        let place = try #require(try locator.place(for: ip(address)))
         #expect(place.countryCode == code)
         #expect(place.precision == .country && place.city == nil)
     }

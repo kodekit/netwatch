@@ -21,7 +21,7 @@ public struct SocketSample: Hashable, Sendable {
 ///
 /// Each sample starts with a header line, followed by a process line (`name.pid,,,in,out,`)
 /// and one line per socket (`tcp4 local<->remote,interface,state,in,out,`). See nettop(1).
-public struct NettopParser {
+public struct NettopParser: Sendable {
     /// interface, state, bytes in, bytes out, and the empty field after the final comma.
     private static let trailingColumns = 5
 
