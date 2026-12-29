@@ -1,0 +1,30 @@
+name: Probe
+on: { push: { paths: ['.github/workflows/probe.yml'] } }
+permissions: { contents: read }
+jobs:
+  probe:
+    runs-on: macos-26-intel
+    timeout-minutes: 6
+    steps:
+      - run: |
+          A="-L 0 -s 2 -x -n -J interface,state,bytes_in,bytes_out"
+          nettop $A </dev/null >/tmp/null-file.txt & P1=$!
+          (nettop $A </dev/null & echo $! >/tmp/p2; wait) | cat >/tmp/null-pipe.txt &
+          mkfifo /tmp/f; sleep 100 >/tmp/f & 
+          (nettop $A </tmp/f & echo $! >/tmp/p3; wait) | cat >/tmp/held-pipe.txt &
+          (nettop $A <&- & echo $! >/tmp/p4; wait) | cat >/tmp/closed-pipe.txt &
+          python3 - <<'P' &
+          import pty,os,subprocess,time
+          m,s=pty.openpty()
+          p=subprocess.Popen("nettop -L 0 -s 2 -x -n -J interface,state,bytes_in,bytes_out".split(),stdin=s,stdout=s)
+          open('/tmp/p5','w').write(str(p.pid)); os.close(s)
+          f=open('/tmp/pty-pty.txt','wb'); t=time.time()
+          while time.time()-t<20: f.write(os.read(m,65536)); f.flush()
+          P
+          sleep 18
+          ps -o pid,%cpu,time,stat -p $P1,$(cat /tmp/p2),$(cat /tmp/p3),$(cat /tmp/p4),$(cat /tmp/p5)
+          echo "file/null $P1; null-pipe $(cat /tmp/p2); held $(cat /tmp/p3); closed $(cat /tmp/p4); pty $(cat /tmp/p5)"
+          for f in /tmp/*-*.txt; do echo "$f $(wc -c <$f) headers=$(grep -c interface,state $f)"; done
+          sleep 6; echo "after pty parent exit:"; ps -o pid,ppid,%cpu,time -p $(cat /tmp/p5) || echo gone
+          pkill -f 'cat' ; sleep 6; echo "after reader exit:"; pgrep -l nettop || true
+          time (nettop -L 1 -x -n -J bytes_in,bytes_out </dev/null >/dev/null)
