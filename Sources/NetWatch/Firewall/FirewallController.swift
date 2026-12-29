@@ -79,8 +79,9 @@ final class FirewallController {
         process.waitUntilExit()
         guard process.terminationStatus != 0 else { return }
         // -128 is Cancel in the password dialog.
-        throw Failure(description: text.contains("-128") ? "The password was not entered, so nothing was changed."
-                                                         : text.trimmingCharacters(in: .whitespacesAndNewlines))
+        if text.contains("-128") { throw Failure(description: "The password was not entered, so nothing was changed.") }
+        let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        throw Failure(description: message.isEmpty ? "The installation was interrupted. Turn on the firewall to try again." : message)
     }
 
     private func update(_ new: FirewallState) {

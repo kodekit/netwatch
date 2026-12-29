@@ -126,6 +126,8 @@ main 289 -29; expect "Pause lets everything through" ^connected "$T/blockme" tcp
 limit 10 screencapture -x "$OUT/9-paused.png"
 main 289 -29; expect "Resume blocks again" refused "$T/blockme" tcp 1.1.1.1 443
 main 75 -36; limit 10 screencapture -x "$OUT/9-mode-menu.png"
+main 97 798; expect "Monitor Only, chosen in the menu, blocks nothing" ^connected "$T/blockme" tcp 1.1.1.1 443
+main 289 -29; expect "Turn On, with the helper installed, blocks again" refused "$T/blockme" tcp 1.1.1.1 443
 
 echo "== the app is closed"
 quit; expect "blocked without the app" refused "$T/blockme" tcp 1.1.1.1 443
