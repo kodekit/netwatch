@@ -32,14 +32,16 @@ quit() { pkill -x NetWatch; while pgrep -qx NetWatch; do sleep 0.2; done; }
 answer() { # Allow or Block, in the question panel
   limit 15 osascript -e "tell application \"System Events\" to tell process \"NetWatch\"
     repeat with w in windows
-      repeat with b in (buttons of w) & (buttons of groups of w)
-        if name of b is \"$1\" then
-          click b
-          return \"clicked $1\"
-        end if
+      repeat with g in groups of w
+        repeat with b in buttons of g
+          if name of b is \"$1\" or description of b is \"$1\" then
+            click b
+            return \"clicked $1\"
+          end if
+        end repeat
       end repeat
     end repeat
-    return \"no $1 button in \" & (count windows) & \" windows\"
+    return \"no $1 button: \" & ((entire contents of window 1) as text)
   end tell"
 }
 
@@ -69,6 +71,7 @@ sudo $APP/Contents/Resources/helper.sh install $APP || exit 1
 (sleep 280; sudo $APP/Contents/Resources/helper.sh remove) & # Never leave the machine cut off.
 sudo cat "/Library/Application Support/NetWatch/client-requirement"
 preferences '{"hasCompletedSetup":true,"mode":"firewall","defaultAction":"ask"}'
+(while sleep 0.5; do date +%T; netstat -anv -p tcp | grep -v LISTEN; done > "$T/sockets.log") & SOCKETS=$!
 start Connections 6
 pgrep -fl NetWatchHelper\|netwatch.helper; sudo pfctl -a com.apple/netwatch -s rules 2>/dev/null
 
@@ -105,6 +108,12 @@ for choice in Allow Block; do
 done
 sleep 2; limit 10 screencapture -x "$OUT/8-firewall-active.png"
 sqlite3 "$DB" "SELECT app, decision, json_extract(CAST(body AS TEXT),'\$.reason') FROM events WHERE app LIKE 'path:$T%' ORDER BY first_seen DESC LIMIT 14" | sed "s|$T/||"
+
+kill $SOCKETS
+echo "== connections nobody owned"
+sqlite3 "$DB" "SELECT json_extract(CAST(body AS TEXT),'\$.localPort'), CAST(body AS TEXT) FROM events WHERE app='unknown' LIMIT 6" | cut -c1-420 | while IFS='|' read -r port body; do
+  echo "$body"; grep "\.$port " "$T/sockets.log" | sort | uniq -c | head -3 | cut -c1-220
+done
 
 echo "== a new block rule ends open connections"
 "$T/stayer" stay 1.1.1.1 80 > "$T/stay.log" 2>&1 &

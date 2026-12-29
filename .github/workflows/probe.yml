@@ -1,0 +1,11 @@
+name: Probe
+on: { push: { paths: ['prototype/**'] } }
+permissions: { contents: read }
+jobs:
+  probe:
+    runs-on: macos-26-intel
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - run: sudo python3 -u prototype/ipv6.py
+        timeout-minutes: 2
