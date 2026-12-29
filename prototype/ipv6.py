@@ -37,36 +37,55 @@ def first():
         p = H.recv(4096)[4:]
         if p[0] >> 4 == 6 and p[24:40] == D and p[6] in (6, 17): return p
 print("== refusals")
+E0 = sh("route -n get default | awk '/interface/{print $2}'"); print("default interface", E0)
+sh(f"ifconfig {E0} inet6 fd88::1 prefixlen 64 alias"); time.sleep(3)
+print(sh(f"ifconfig {E0} | grep inet6; netstat -rnf inet6 | grep -E 'fd66|fd88'"))
+def first(dst):
+    while select.select([H], [], [], 1)[0]:
+        p = H.recv(4096)[4:]
+        if p[0] >> 4 == 6 and p[24:40] == dst and p[6] in (6, 17): return p
+def stats(): return sh("netstat -s -p ip6; netstat -s -p icmp6; netstat -s -p tcp; netstat -s -p udp").split("\n")
 SUB = A + "/decided"
-rules(f"pass quick on lo0 all no state\npass quick on {h} all no state\nanchor \"decided\"\n"
-      f"pass out quick inet6 proto tcp all flags SE/SAEW no state\n"
-      f"pass out quick route-to ({h} fd4e:7761::2) inet6 proto {{ tcp udp }} from any to fd66::2 no state")
-print(sh(f"pfctl -a {A} -s rules 2>/dev/null"))
-for kind, name in [(17, "udp"), (6, "tcp")]:
-    for verdict in ["icmp 4", "icmp 1", "pass"]:
-        inp(); n = heard()
-        a = socket.socket(socket.AF_INET6, socket.SOCK_DGRAM if kind == 17 else socket.SOCK_STREAM); a.setblocking(False)
-        try: a.connect(("fd66::2", 53 if kind == 17 else 80))
-        except BlockingIOError: pass
-        if kind == 17: a.send(b"ping")
-        p = first()
-        if not p: print("  helper saw nothing"); continue
-        sp, dp = struct.unpack("!HH", p[40:44]); t0 = time.time(); e = ""
-        if verdict == "pass":
-            rule = f"pass out quick inet6 proto {name} from fd66::1 port {sp} to fd66::2 port {dp} " + ("keep state" if kind == 17 else "flags S/SA no state")
-            e = sh(f"pfctl -a {SUB} -f - 2>&1 | grep -i syntax", rule + "\n")
-        t1 = time.time(); seg = bytes(p[40:]); at = 16 if kind == 6 else 6
-        if verdict == "pass": r = raw(kind, l4(kind, seg[:at] + b"\0\0" + seg[at + 2:], at), 0)
-        else:
-            m = socket.socket(socket.AF_INET6, socket.SOCK_RAW, 58); m.bind(("fd66::1", 0))
-            r = m.sendto(bytes([1, int(verdict[-1]), 0, 0, 0, 0, 0, 0]) + p[:1232], ("fd66::1", 0))
-        select.select([a], [a] if kind == 6 else [], [a], 3); took = time.time() - t1
-        err = a.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR)
-        try: got = a.recv(99) if kind == 17 and not err else ""
-        except OSError as x: got = repr(x)
-        print(f"  {name} {verdict}: {e} sent {r}, error {err} {os.strerror(err)}, got {got}, pfctl {1000*(t1-t0):.0f} ms, app answered after {1000*took:.0f} ms, peer heard {heard()-n}")
-        a.close()
-print("== another load"); 
-for i in range(4):
-    t = time.time(); sh(f"pfctl -a {SUB} -f -", "pass out quick inet6 proto udp from fd66::1 port 1 to fd66::2 port 2 keep state\n"); print(f"  {1000*(time.time()-t):.0f} ms")
-sh(f"pfctl -a {SUB} -F all; pfctl -a {A} -F all"); peer.kill()
+for net in ["fd66", "fd88"]:
+    S, D = (socket.inet_pton(socket.AF_INET6, f"{net}::{i}") for i in (1, 2))
+    x = socket.socket(socket.AF_INET6, socket.SOCK_DGRAM); x.bind((f"{net}::1", 7777)); x.settimeout(1); x.sendto(b"self", (f"{net}::1", 7777))
+    try: print(net, "to itself:", x.recv(9))
+    except OSError as e: print(net, "to itself:", e)
+    rules(f"pass quick on lo0 all no state\npass quick on {h} all no state\nanchor \"decided\"\n"
+          f"pass out quick route-to ({h} fd4e:7761::2) inet6 proto tcp from any to {net}::2 flags S/SA no state\n"
+          f"pass out quick route-to ({h} fd4e:7761::2) inet6 proto udp from any to {net}::2 no state")
+    for kind, name in [(17, "udp"), (6, "tcp")]:
+        for how in ["icmp bound", "icmp free", "tunnel", "pf"]:
+            sh(f"pfctl -a {SUB} -F all"); inp()
+            a = socket.socket(socket.AF_INET6, socket.SOCK_DGRAM if kind == 17 else socket.SOCK_STREAM); a.setblocking(False)
+            try: a.connect((f"{net}::2", 53 if kind == 17 else 80))
+            except BlockingIOError: pass
+            except OSError as e: print("  connect", e); continue
+            if kind == 17: a.send(b"ping")
+            p = first(D)
+            if not p: print("  helper saw nothing"); continue
+            sp, dp = struct.unpack("!HH", p[40:44]); seg = p[40:]; at = 16 if kind == 6 else 6; before = stats()
+            unreachable = b"\x01\x04\0\0\0\0\0\0" + p[:1232]
+            try:
+                if how.startswith("icmp"):
+                    m = socket.socket(socket.AF_INET6, socket.SOCK_RAW, 58)
+                    if how == "icmp bound": m.bind((f"{net}::1", 0))
+                    r = m.sendto(unreachable, (f"{net}::1", 0))
+                elif how == "tunnel":
+                    if kind == 6: body, proto = l4(6, seg[2:4] + seg[:2] + b"\0\0\0\0" + struct.pack("!I", struct.unpack("!I", seg[4:8])[0] + 1 & 0xffffffff) + b"\x50\x14\0\0\0\0\0\0", 16, D, S), 6
+                    else: body, proto = l4(58, unreachable, 2, D, S), 58
+                    r = H.send(b"\0\0\0\x1e\x60\0\0\0" + struct.pack("!HBB", len(body), proto, 64) + D + S + body)
+                else:
+                    e = sh(f"pfctl -a {SUB} -f - 2>&1 | grep -i syntax", f"block return out quick inet6 proto {name} from {net}::1 port {sp} to {net}::2 port {dp}\n")
+                    w = socket.socket(socket.AF_INET6, socket.SOCK_RAW, kind); w.bind((f"{net}::1", 0))
+                    r = w.sendto(l4(kind, seg[:at] + b"\0\0" + seg[at + 2:], at, S, D), (f"{net}::2", 0))
+            except OSError as e: r = e
+            t = time.time()
+            while time.time() - t < 1.5:
+                err = a.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR)
+                if err: break
+                time.sleep(.005)
+            print(f"  {net} {name} {how}: sent {r}, error {err} {os.strerror(err) if err else ''} after {1000*(time.time()-t):.0f} ms")
+            if not err: print("     ", "; ".join(y.strip() for y in stats() if y not in before and not any(k in y for k in ("total packets", "one mbuf", "delivered", "datagrams received")))[:600])
+            a.close()
+sh(f"pfctl -a {SUB} -F all; pfctl -a {A} -F all; ifconfig {E0} inet6 fd88::1 -alias"); peer.kill()

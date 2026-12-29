@@ -3,7 +3,7 @@ import Foundation
 /// A TCP or UDP packet over IPv4 or IPv6: the first packet of a connection the firewall is deciding about.
 /// Builds the packets needed to release or refuse it. Formats: RFC 791, 8200, 9293, 768, 792 and 4443.
 public struct Packet: Equatable, Sendable {
-    public let bytes: [UInt8]
+    public private(set) var bytes: [UInt8]
     public let transport: TransportProtocol
     public let source: IPAddress
     public let destination: IPAddress
@@ -67,11 +67,21 @@ public struct Packet: Equatable, Sendable {
         return segment
     }
 
-    /// An IPv4 packet for a raw socket, with `mark` as its type of service.
+    /// The part to send when releasing. An opening TCP packet gets ECE without CWR, which marks it for pf.
+    /// Systems send both or neither; a receiver treats ECE alone as "no congestion notification" (RFC 3168, section 6.1.1).
+    public var releaseSegment: [UInt8] {
+        guard transport == .tcp else { return segment }
+        var marked = self
+        marked.bytes[headerLength + 12] &= 0xf0 // Accurate ECN (RFC 9768) uses the bit next to CWR as well.
+        marked.bytes[headerLength + 13] = marked.bytes[headerLength + 13] & ~0x80 | 0x40
+        return marked.segment
+    }
+
+    /// An IPv4 packet for a raw socket. UDP gets `mark` as its type of service.
     /// Darwin wants the length and fragment fields in host byte order and writes the header checksum itself.
     public func rawIPv4(mark: UInt8) -> [UInt8] {
-        var packet = bytes[..<headerLength] + segment
-        packet[1] = mark
+        var packet = bytes[..<headerLength] + releaseSegment
+        if transport == .udp { packet[1] = mark }
         packet.swapAt(2, 3)
         packet.swapAt(6, 7)
         packet[10] = 0
@@ -82,47 +92,44 @@ public struct Packet: Equatable, Sendable {
     // MARK: - Refuse
 
     /// The answer a closed port would give: TCP reset, or ICMP "port unreachable" for UDP.
-    /// The app fails at once and can say so, instead of waiting for a timeout.
+    /// The app fails at once and can say so, instead of waiting for a timeout. IPv4 only, see `refusalIPv6`.
     public func refusal() -> [UInt8] {
         let half = addressBytes.count / 2
         let reversed = Array(addressBytes[half...]) + Array(addressBytes[..<half])
-        switch transport {
-        case .tcp:
-            let header = bytes[headerLength...]
-            let base = headerLength
-            let sequence = header[(base + 4)..<(base + 8)].reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
-            let data = max(0, header.count - Int(header[base + 12] >> 4) * 4)
-            let acknowledged = sequence &+ 1 &+ UInt32(data)
-            var reset = [UInt8](repeating: 0, count: 20)
-            reset.replaceSubrange(0..<2, with: header[(base + 2)..<(base + 4)])
-            reset.replaceSubrange(2..<4, with: header[base..<(base + 2)])
-            reset.replaceSubrange(8..<12, with: (0..<4).map { UInt8(truncatingIfNeeded: acknowledged >> (24 - 8 * $0)) })
-            reset[12] = 5 << 4
-            reset[13] = 0x14 // RST, ACK
-            return Self.finish(reset, checksumAt: 16, protocolNumber: 6, addresses: reversed)
-        case .udp where isIPv4:
-            let message: [UInt8] = [3, 3, 0, 0, 0, 0, 0, 0] + Array(bytes.prefix(headerLength + 8))
+        guard transport == .tcp else {
+            let message: [UInt8] = [3, 3, 0, 0, 0, 0, 0, 0] + bytes.prefix(headerLength + 8)
             return Self.finish(message, checksumAt: 2, protocolNumber: 1, addresses: reversed)
-        case .udp:
-            // The whole reply must fit in the minimum IPv6 packet of 1280 bytes.
-            let message: [UInt8] = [1, 4, 0, 0, 0, 0, 0, 0] + Array(bytes.prefix(1_232))
-            return Self.finish(message, checksumAt: 2, protocolNumber: 58, addresses: reversed)
         }
+        let header = Array(bytes[headerLength...])
+        let sequence = header[4..<8].reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
+        let data = max(0, header.count - Int(header[12] >> 4) * 4)
+        let acknowledged = sequence &+ 1 &+ UInt32(data)
+        var reset = [UInt8](repeating: 0, count: 20)
+        reset.replaceSubrange(0..<2, with: header[2..<4])
+        reset.replaceSubrange(2..<4, with: header[..<2])
+        reset.replaceSubrange(8..<12, with: (0..<4).map { UInt8(truncatingIfNeeded: acknowledged >> (24 - 8 * $0)) })
+        reset[12] = 5 << 4
+        reset[13] = 0x14 // RST, ACK
+        return Self.finish(reset, checksumAt: 16, protocolNumber: 6, addresses: reversed)
+    }
+
+    /// ICMPv6 "port unreachable" without its checksum, for this Mac to send to itself.
+    /// macOS drops IPv6 packets that arrive on an interface without their address, so nothing can be handed in from the tunnel.
+    public var refusalIPv6: [UInt8] {
+        // The whole message must fit in the minimum IPv6 packet of 1280 bytes.
+        [1, 4, 0, 0, 0, 0, 0, 0] + bytes.prefix(1_232)
     }
 
     /// Source address, then destination address, as they appear in the packet.
     public var addressBytes: [UInt8] { Array(isIPv4 ? bytes[12..<20] : bytes[8..<40]) }
 
-    /// Adds the checksum and an IP header.
+    /// Adds the checksum and an IPv4 header.
     private static func finish(_ body: [UInt8], checksumAt offset: Int, protocolNumber: UInt8, addresses: [UInt8]) -> [UInt8] {
         var body = body
-        // ICMP for IPv4 is the only one without a pseudo header.
+        // ICMP is the only one without a pseudo header.
         let sum = protocolNumber == 1 ? fold(add(body)) : checksum(body, protocolNumber: protocolNumber, addresses: addresses)
         body[offset] = UInt8(sum >> 8)
         body[offset + 1] = UInt8(sum & 0xff)
-        guard addresses.count == 8 else {
-            return [0x60, 0, 0, 0, UInt8(body.count >> 8), UInt8(body.count & 0xff), protocolNumber, 64] + addresses + body
-        }
         let length = 20 + body.count
         var header: [UInt8] = [0x45, 0, UInt8(length >> 8), UInt8(length & 0xff), 0, 0, 0, 0, 64, protocolNumber, 0, 0] + addresses
         let headerSum = fold(add(header))

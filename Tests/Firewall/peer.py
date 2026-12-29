@@ -2,7 +2,7 @@
 """A pretend remote computer on its own network interface, reachable as 10.66.0.2 and fd66::2.
 
 Answers any TCP connection, echoes UDP, and with a port number as argument also opens a connection
-from 10.66.0.2 to that port on this Mac every second. CI machines have no IPv6 and nobody to call them.
+from 10.66.0.2 to that port on this Mac every second, and from fd66::2 to the port after it. Calls are repeated once. CI machines have no IPv6 and nobody to call them.
 """
 import fcntl, os, select, socket, struct, subprocess, sys, time
 
@@ -39,11 +39,13 @@ subprocess.check_call(["ifconfig", name, "inet6", "fd66::1", "prefixlen", "64"])
 subprocess.call(["route", "-n", "add", "-inet6", "fd66::2", "-interface", name], stdout=subprocess.DEVNULL)
 print("peer on", name, flush=True)
 
-target, source_port, next_call = int(sys.argv[1]) if len(sys.argv) > 1 else 0, 40000, 0
+target, calls, next_call = int(sys.argv[1]) if len(sys.argv) > 1 else 0, 0, 0
 while True:
     if target and time.time() > next_call:
-        next_call, source_port = time.time() + 1, source_port + 1
-        tunnel.send(packet(socket.inet_aton("10.66.0.2"), socket.inet_aton("10.66.0.1"), tcp(source_port, target, 1, 0, 2)))
+        next_call, calls = time.time() + 1, calls + 1
+        port = 40000 + calls // 2 # Like a real caller, tries again after a second.
+        tunnel.send(packet(socket.inet_aton("10.66.0.2"), socket.inet_aton("10.66.0.1"), tcp(port, target, 1, 0, 2)))
+        tunnel.send(packet(socket.inet_pton(socket.AF_INET6, "fd66::2"), socket.inet_pton(socket.AF_INET6, "fd66::1"), tcp(port, target + 1, 1, 0, 2)))
     if not select.select([tunnel], [], [], 0.2)[0]:
         continue
     data = tunnel.recv(4096)[4:]

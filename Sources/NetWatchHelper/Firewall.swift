@@ -38,6 +38,7 @@ final class Firewall: @unchecked Sendable {
     /// Owns `packetFilter`.
     private let control = DispatchQueue(label: "\(Identifiers.helper).control")
     private let packetFilter: PacketFilter
+    private let openings = Openings()
     private let timer: DispatchSourceTimer
 
     init(policyFile: URL) throws {
@@ -89,8 +90,7 @@ final class Firewall: @unchecked Sendable {
         let pid = nw_socket_owner(key.transport == .tcp ? IPPROTO_TCP : IPPROTO_UDP, key.localPort, key.remotePort)
         if key.isIncoming && pid < 0 {
             // Nothing listens on that port, so macOS turns the caller away by itself.
-            for packet in lock.withLock({ waiting.removeValue(forKey: key)?.packets ?? [] }) { tunnel.deliver(packet.bytes) }
-            return
+            return accept(lock.withLock { waiting.removeValue(forKey: key)?.packets ?? [] })
         }
         let app = resolver.validatedIdentity(pid: pid)
         var connection = Connection(
@@ -132,14 +132,27 @@ final class Firewall: @unchecked Sendable {
             record(connection)
             return waiting.removeValue(forKey: key)?.packets ?? []
         }
-        for packet in packets {
-            switch (allow, key.isIncoming) {
-            case (true, false): tunnel.release(packet)
-            case (true, true): tunnel.deliver(packet.bytes)
-            case (false, false): tunnel.deliver(packet.refusal())
-            case (false, true): break // Say nothing to the other side.
-            }
+        switch (allow, key.isIncoming) {
+        case (true, true): accept(packets)
+        case (true, false): release(packets)
+        case (false, false): packets.forEach(tunnel.refuse)
+        case (false, true): break // Say nothing to the other side.
         }
+    }
+
+    private func release(_ packets: [Packet]) {
+        guard let first = packets.first, !first.isIPv4, first.transport == .udp else { return packets.forEach(tunnel.release) }
+        let tuple = ConnectionTuple(transport: .udp, local: first.source, localPort: first.sourcePort,
+                                    remote: first.destination, remotePort: first.destinationPort)
+        openings.add(PacketFilterRules.opening(tuple, isIncoming: false)) { [tunnel] in packets.forEach(tunnel.release) }
+    }
+
+    private func accept(_ packets: [Packet]) {
+        guard let first = packets.first, !first.isIPv4 else { return packets.forEach { tunnel.deliver($0.bytes) } }
+        let tuple = ConnectionTuple(transport: first.transport, local: first.destination, localPort: first.destinationPort,
+                                    remote: first.source, remotePort: first.sourcePort)
+        // The packet itself cannot be handed over, see `Packet.refusalIPv6`. The caller repeats it after a second.
+        openings.add(PacketFilterRules.opening(tuple, isIncoming: true)) {}
     }
 
     func resolve(connectionID: String, allow: Bool, reason: String) {

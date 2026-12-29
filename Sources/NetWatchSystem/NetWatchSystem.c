@@ -61,15 +61,14 @@ int nw_send_ipv4(const uint8_t *packet, int length) {
     return (int)sendto(raw_ipv4, packet, (size_t)length, 0, (struct sockaddr *)&to, sizeof to);
 }
 
-int nw_send_ipv6(const uint8_t source[16], const uint8_t destination[16], int protocol, int traffic_class,
+int nw_send_ipv6(const uint8_t source[16], const uint8_t destination[16], int protocol,
                  const uint8_t *segment, int length) {
     int fd = socket(AF_INET6, SOCK_RAW, protocol);
     if (fd < 0) return -1;
     struct sockaddr_in6 from = {.sin6_len = sizeof from, .sin6_family = AF_INET6}, to = from;
     memcpy(&from.sin6_addr, source, 16);
     memcpy(&to.sin6_addr, destination, 16);
-    if (setsockopt(fd, IPPROTO_IPV6, IPV6_TCLASS, &traffic_class, sizeof traffic_class)
-        || bind(fd, (struct sockaddr *)&from, sizeof from)) return fail(fd);
+    if (bind(fd, (struct sockaddr *)&from, sizeof from)) return fail(fd);
     ssize_t sent = sendto(fd, segment, (size_t)length, 0, (struct sockaddr *)&to, sizeof to);
     if (sent < 0) return fail(fd);
     close(fd);

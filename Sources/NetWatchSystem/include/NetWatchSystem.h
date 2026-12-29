@@ -9,8 +9,8 @@ int nw_open_tunnel(char name[32]);
 
 /// Sends a complete IPv4 packet whose length and fragment fields are in host byte order, as Darwin expects.
 int nw_send_ipv4(const uint8_t *packet, int length);
-/// Sends one TCP or UDP segment from `source` with the given traffic class. macOS writes the IPv6 header.
-int nw_send_ipv6(const uint8_t source[16], const uint8_t destination[16], int protocol, int traffic_class,
+/// Sends one TCP or UDP segment, or ICMPv6 message, from `source`. macOS writes the IPv6 header.
+int nw_send_ipv6(const uint8_t source[16], const uint8_t destination[16], int protocol,
                  const uint8_t *segment, int length);
 
 typedef struct {

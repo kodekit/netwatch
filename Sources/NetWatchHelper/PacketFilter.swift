@@ -1,5 +1,6 @@
 import Foundation
 import NetWatchCore
+import os
 
 /// Turns the redirection of new connections on and off with pfctl(8). Use from one queue.
 final class PacketFilter {
@@ -59,10 +60,49 @@ final class PacketFilter {
     }
 
     private func clear() {
-        _ = try? Command.run(pfctl, ["-a", PacketFilterRules.anchor, "-F", "all"])
+        for anchor in [PacketFilterRules.openings, PacketFilterRules.anchor] {
+            _ = try? Command.run(pfctl, ["-a", anchor, "-F", "all"])
+        }
         if let token = try? String(contentsOf: tokenFile, encoding: .utf8) {
             _ = try? Command.run(pfctl, ["-X", token])
             try? FileManager.default.removeItem(at: tokenFile)
         }
+    }
+}
+
+/// Rules that let single connections through for a moment. Loads them together when many are added at once.
+final class Openings: @unchecked Sendable {
+    private struct Opening { var rule: String; var expires: Date; var then: (@Sendable () -> Void)? }
+
+    private static let log = Logger(subsystem: Identifiers.helper, category: "openings")
+    private let lifetime = 10.0
+    private let queue = DispatchQueue(label: "\(Identifiers.helper).openings", qos: .userInteractive)
+    private let lock = NSLock()
+    private var openings: [Opening] = []
+
+    /// Calls `then` once the rule is in place.
+    func add(_ rule: String, then: @escaping @Sendable () -> Void) {
+        lock.withLock { openings.append(Opening(rule: rule, expires: .now + lifetime, then: then)) }
+        queue.async { [self] in load() }
+        queue.asyncAfter(deadline: .now() + lifetime + 1) { [self] in load() }
+    }
+
+    private func load() {
+        let (rules, waiting) = lock.withLock {
+            let added = openings.compactMap(\.then), count = openings.count
+            openings.removeAll { $0.expires < .now }
+            // An earlier call may have done the work already.
+            guard !added.isEmpty || openings.count < count else { return ([String]?.none, added) }
+            for index in openings.indices { openings[index].then = nil }
+            return (openings.map(\.rule), added)
+        }
+        guard let rules else { return }
+        do {
+            try Command.run("/sbin/pfctl", ["-a", PacketFilterRules.openings, "-f", "-"],
+                            input: rules.joined(separator: "\n") + "\n")
+        } catch {
+            Self.log.error("\(error, privacy: .public)")
+        }
+        waiting.forEach { $0() }
     }
 }

@@ -46,16 +46,22 @@ final class Tunnel: Sendable {
             let raw = packet.rawIPv4(mark: PacketFilterRules.mark)
             nw_send_ipv4(raw, Int32(raw.count))
         } else {
-            let addresses = packet.addressBytes, segment = packet.segment
+            let addresses = packet.addressBytes, segment = packet.releaseSegment
             nw_send_ipv6(Array(addresses[..<16]), Array(addresses[16...]), packet.transport == .tcp ? IPPROTO_TCP : IPPROTO_UDP,
-                         Int32(PacketFilterRules.mark), segment, Int32(segment.count))
+                         segment, Int32(segment.count))
         }
     }
 
-    /// Hands a packet to this Mac as if it had just arrived.
+    /// Tells the app that its connection was refused.
+    func refuse(_ packet: Packet) {
+        guard !packet.isIPv4 else { return deliver(packet.refusal()) }
+        let own = Array(packet.addressBytes[..<16]), message = packet.refusalIPv6
+        nw_send_ipv6(own, own, IPPROTO_ICMPV6, message, Int32(message.count))
+    }
+
+    /// Hands an IPv4 packet to this Mac as if it had just arrived.
     func deliver(_ packet: [UInt8]) {
-        let family = UInt8(packet[0] >> 4 == 4 ? AF_INET : AF_INET6)
-        let framed = [0, 0, 0, family] + packet
+        let framed = [0, 0, 0, UInt8(AF_INET)] + packet
         _ = framed.withUnsafeBytes { Darwin.write(descriptor, $0.baseAddress, $0.count) }
     }
 }

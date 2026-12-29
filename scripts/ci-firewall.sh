@@ -88,12 +88,15 @@ expect "allowed Network.framework" ^connected "$T/modern" tcp 1.1.1.1 443
 expect "blocked Network.framework" refused "$T/modernblock" tcp 1.1.1.1 443
 expect "allowed QUIC" ^connected "$T/modern" quic cloudflare-quic.com 443
 expect "blocked QUIC" 'refused|no answer' "$T/modernblock" quic cloudflare-quic.com 443
-for service in 4 16 72 184 224; do expect "type of service $service does not get past" refused "$T/blockme" tcp 1.1.1.1 443 $service; done
+for service in 4 72 128 184 224; do expect "type of service $service does not get past" refused "$T/blockme" tcp 1.1.1.1 443 $service; done
 expect "blocked domain" ^000 /usr/bin/curl -s -m 8 -o /dev/null -w '%{http_code}' https://example.org
 expect "other domains" ^200 /usr/bin/curl -s -m 8 -o /dev/null -w '%{http_code}' https://www.apple.com
-( "$T/listener" listen 7001 ) > "$T/listen.log" & LISTENER=$!
-sleep 4; if grep -q accepted "$T/listen.log"; then miss "blocked incoming connection"; else pass "blocked incoming connection"; fi
-kill $LISTENER; pkill -x listener
+for port in 7001 7002; do # IPv4, IPv6
+  "$T/listener" listen $port > "$T/listen-$port.log" & LISTENER=$!
+  sleep 4; kill $LISTENER
+  if grep -q accepted "$T/listen-$port.log"; then miss "blocked incoming connection on $port"; else pass "blocked incoming connection on $port"; fi
+  expect "allowed incoming connection on $port" ^accepted "$T/allowme" listen $port
+done
 speed "with the firewall"
 
 echo "== ask"

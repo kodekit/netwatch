@@ -39,8 +39,18 @@ import Testing
     }
 
     @Test func marksReleasedPacketsInHostByteOrder() throws {
-        let raw = try #require(Packet(Self.synIPv4)).rawIPv4(mark: 0x0c)
-        #expect(raw[1] == 0x0c && Array(raw[2..<4]) == [40, 0] && Array(raw[6..<8]) == [0, 0x40])
+        var udp = Self.synIPv4; udp[9] = 17; udp[24] = 0; udp[25] = 20
+        let raw = try #require(Packet(udp)).rawIPv4(mark: 0x80)
+        #expect(raw[1] == 0x80 && Array(raw[2..<4]) == [40, 0] && Array(raw[6..<8]) == [0, 0x40])
+    }
+
+    /// Whatever the app asked for: nothing, ECN or Accurate ECN.
+    @Test(arguments: [(0x50, 0x02), (0x50, 0xc2), (0x51, 0xc2)] as [(UInt8, UInt8)])
+    func marksReleasedTCP(offset: UInt8, flags: UInt8) throws {
+        var syn = Self.synIPv4; syn[1] = 0x10; syn[32] = offset; syn[33] = flags
+        let packet = try #require(Packet(syn)), raw = packet.rawIPv4(mark: 0x80)
+        #expect(raw[1] == 0x10 && raw[32] == 0x50 && raw[33] == 0x42)
+        #expect(Packet.checksum(packet.releaseSegment, protocolNumber: 6, addresses: packet.addressBytes) == 0)
     }
 
     @Test func refusesTCPWithAReset() throws {
@@ -52,9 +62,10 @@ import Testing
     }
 
     @Test func refusesUDPWithPortUnreachable() throws {
-        let refusal = try #require(Packet(Self.udpIPv6)).refusal()
-        #expect(refusal[6] == 58 && refusal[40] == 1 && refusal[41] == 4 && Array(refusal[48...]) == Self.udpIPv6)
-        #expect(Packet.checksum(Array(refusal[40...]), protocolNumber: 58, addresses: Array(refusal[8..<40])) == 0)
+        var udp = Self.synIPv4; udp[9] = 17; udp[24] = 0; udp[25] = 20
+        let refusal = try #require(Packet(udp)).refusal()
+        #expect(refusal[9] == 1 && refusal[20] == 3 && refusal[21] == 3 && Array(refusal[28...]) == Array(udp[..<28]))
+        #expect(try #require(Packet(Self.udpIPv6)).refusalIPv6 == [1, 4, 0, 0, 0, 0, 0, 0] + Self.udpIPv6)
     }
 }
 
@@ -87,11 +98,23 @@ import Testing
                                     remote: try #require(IPAddress("1.1.1.1")), remotePort: 443)
         let lines = PacketFilterRules.text(tunnel: "utun9", ending: [tuple]).split(separator: "\n")
         let block = try #require(lines.firstIndex(of: "block return out quick proto tcp from 10.0.0.2 port 5000 to 1.1.1.1 port 443"))
-        let release = try #require(lines.firstIndex { $0.contains("tos 0x80 ") })
-        #expect(block < release)
-        #expect(lines.filter { $0.contains("route-to (utun9 ") }.count == 10)
+        let release = try #require(lines.firstIndex { $0.contains("flags SE/SAEW") })
+        let opening = try #require(lines.firstIndex(of: "anchor \"openings\""))
+        #expect(block < opening && opening < release)
+        #expect(lines.filter { $0.contains("route-to (utun9 ") }.count == 7)
         // Marks set by apps are caught before the helper's own mark is accepted.
-        let caught = try #require(lines.lastIndex { $0.contains("tos 0x7f ") })
-        #expect(caught < release)
+        let caught = try #require(lines.firstIndex { $0.contains("tos 0x7f ") })
+        let marked = try #require(lines.firstIndex { $0.contains("tos 0x80 ") })
+        #expect(caught < marked)
+    }
+
+    @Test func opensSingleConnections() throws {
+        let local = try #require(IPAddress("2001:db8::5")), remote = try #require(IPAddress("2001:db8::9"))
+        let query = ConnectionTuple(transport: .udp, local: local, localPort: 5_000, remote: remote, remotePort: 53)
+        #expect(PacketFilterRules.opening(query, isIncoming: false)
+            == "pass out quick proto udp from 2001:db8::5 port 5000 to 2001:db8::9 port 53 keep state")
+        let call = ConnectionTuple(transport: .tcp, local: local, localPort: 80, remote: remote, remotePort: 6_000)
+        #expect(PacketFilterRules.opening(call, isIncoming: true)
+            == "pass in quick proto tcp from 2001:db8::9 port 6000 to 2001:db8::5 port 80 flags S/SA no state")
     }
 }

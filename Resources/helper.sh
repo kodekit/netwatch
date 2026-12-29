@@ -19,6 +19,7 @@ stop() {
     sleep 0.5
   done
   # The helper does this itself unless it was killed.
+  pfctl -a com.apple/netwatch/openings -F all 2>/dev/null || true
   pfctl -a com.apple/netwatch -F all 2>/dev/null || true
 }
 

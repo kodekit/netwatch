@@ -18,8 +18,8 @@ int main(int count, char **arg) {
     signal(SIGPIPE, SIG_IGN);
     setvbuf(stdout, NULL, _IOLBF, 0);
     if (!strcmp(arg[1], "listen")) {
-        int s = socket(AF_INET, SOCK_STREAM, 0), on = 1;
-        struct sockaddr_in at = {.sin_len = sizeof at, .sin_family = AF_INET, .sin_port = htons(atoi(arg[2]))};
+        int s = socket(AF_INET6, SOCK_STREAM, 0), on = 1; // Takes IPv4 calls as well.
+        struct sockaddr_in6 at = {.sin6_len = sizeof at, .sin6_family = AF_INET6, .sin6_port = htons(atoi(arg[2]))};
         struct timeval wait = {20, 0};
         setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &on, sizeof on);
         setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &wait, sizeof wait);
