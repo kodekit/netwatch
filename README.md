@@ -17,7 +17,7 @@ swift test                  # after scripts/fetch-assets.sh
 
 Copy `dist/NetWatch.app` to `/Applications`, open it and choose **Turn On Firewall**. macOS asks for your password once, to install a small helper. If you only want to watch, choose **Monitor** and nothing is installed.
 
-After replacing the app with a new version, NetWatch asks you to update the helper too. Only the copy of the app that installed the helper can control it.
+To install a new version, choose **Quit NetWatch** in the menu bar item, replace the app and open it. NetWatch then asks you to update the helper too. Only the copy of the app that installed the helper can control it.
 
 `open -n dist/NetWatch.app --args -SampleData YES` opens the interface with invented traffic.
 
