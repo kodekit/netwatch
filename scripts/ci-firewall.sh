@@ -1,7 +1,7 @@
 #!/bin/bash
 # Tries the real filter on a disposable CI Mac with System Integrity Protection off: installs an ad-hoc
 # signed extension, approves it, and checks that a rule blocks one connection and not another.
-# Never run this on a Mac you use; it edits the system extension database.
+# Never run this on a Mac you use; it changes the account password.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 [[ ${CI:-} == true ]] || { echo "For CI machines only" >&2; exit 1; }
@@ -48,13 +48,29 @@ preferences "$SETUP"; start Map 8
 limit 10 osascript -e 'tell application "System Events" to key code 36'
 sleep 5; shot f1-approval
 limit 10 systemextensionsctl list
-# Stands in for the switch in System Settings.
-sudo plutil -replace extensions.0.state -string activated_enabled $EXTENSIONS
-# An unknown boot identifier makes the daemon register enabled extensions, as it does after a restart.
-sudo plutil -replace bootUUID -string "$(uuidgen)" $EXTENSIONS
-sudo pkill -9 -x sysextd; sleep 1; limit 10 systemextensionsctl list >/dev/null; sleep 5; sudo launchctl list | grep -i netwatch
+# Approve it the way a person does, with a password set for this disposable machine.
+PASSWORD=$(uuidgen); sudo dscl . -passwd "/Users/$USER" "$PASSWORD"
+open "x-apple.systempreferences:com.apple.LoginItems-Settings.extension?extensionPointIdentifier=com.apple.system_extension.network_extension.extension-point"
+sleep 8; shot f1-settings
+limit 40 osascript <<'SCRIPT'
+tell application "System Events" to tell process "System Settings"
+  repeat with e in (entire contents of window 1)
+    try
+      if role of e is "AXCheckBox" then
+        log "switch: " & (value of e)
+        if value of e is 0 then click e
+        return "switched on"
+      end if
+    end try
+  end repeat
+  return "no switch found"
+end tell
+SCRIPT
+sleep 4; shot f1-password
+limit 10 osascript -e "tell application \"System Events\" to keystroke \"$PASSWORD\"" -e 'tell application "System Events" to key code 36'
+sleep 6; shot f1-switched
 sudo plutil -extract extensions.0.state raw $EXTENSIONS
-limit 10 systemextensionsctl list
+pkill -x "System Settings"
 quit; preferences "$SETUP"; start Map 8
 limit 10 osascript -e 'tell application "System Events" to key code 36'
 sleep 6; shot f2-filter-consent
