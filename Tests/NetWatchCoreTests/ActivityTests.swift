@@ -3,41 +3,35 @@ import Testing
 @testable import NetWatchCore
 
 @Suite struct NettopParserTests {
-    /// Captured from `nettop -L 0 -x -n -J interface,state,bytes_in,bytes_out` on macOS 26.7.3.
+    /// Shortened output of `nettop -L 1 -x -n -J interface,state,bytes_in,bytes_out` on macOS 26.7.3.
     private static let sample = """
-        ,interface,state,bytes_in,bytes_out,\r
-        launchd.1,,,0,0,\r
-        tcp4 *:22<->*:*,,Listen,,,\r
-        tcp4 192.168.64.7:22<->203.0.114.9:50000,en0,Established,10,20,\r
-        syspolicyd.221,,,9533,5653,\r
-        quic4 192.168.64.7:52783<->17.248.194.67:443,en0,,9533,5653,\r
-        Odd, name.1.42,,,5,6,\r
-        tcp6 2001:db8::7.50123<->2606:4700::1111.443,en0,Established,5,6,\r
-        udp6 *.5353<->*.*,en0,,4228,4228,\r
+        ,interface,state,bytes_in,bytes_out,
+        launchd.1,,,0,0,
+        tcp4 *:22<->*:*,,Listen,,,
+        tcp4 192.168.64.7:22<->203.0.114.9:50000,en0,Established,10,20,
+        syspolicyd.221,,,9533,5653,
+        quic4 192.168.64.7:52783<->17.248.194.67:443,en0,,9533,5653,
+        Odd, name.1.42,,,5,6,
+        tcp6 2001:db8::7.50123<->2606:4700::1111.443,en0,Established,5,6,
+        udp6 *.5353<->*.*,en0,,4228,4228,
 
         """
 
-    @Test func parsesACompleteSample() throws {
-        var parser = NettopParser()
-        #expect(parser.consume(Self.sample).isEmpty)
-        let samples = try #require(parser.consume(",interface,state,bytes_in,bytes_out,\r\n").first)
+    @Test func parsesASample() {
+        let samples = NettopParser.parse(Self.sample)
         #expect(samples.map(\.processName) == ["launchd", "syspolicyd", "Odd, name.1"])
         #expect(samples.map(\.pid) == [1, 221, 42])
         #expect(samples.map(\.direction) == [.incoming, .outgoing, .outgoing])
         #expect(samples.map(\.transport) == [.tcp, .udp, .tcp])
-        #expect(samples[2].remoteAddress == IPAddress("2606:4700::1111"))
-        #expect(samples[2].remotePort == 443)
-        #expect(samples[1].bytesIn == 9533 && samples[1].bytesOut == 5653)
+        #expect(samples.last?.remoteAddress == IPAddress("2606:4700::1111"))
+        #expect(samples.last?.remotePort == 443)
+        #expect(samples.map(\.bytesIn) == [10, 9533, 5])
+        #expect(samples.map(\.bytesOut) == [20, 5653, 6])
     }
 
-    @Test func chunkBoundariesDoNotMatter() {
-        var whole = NettopParser(), pieces = NettopParser()
-        let text = Self.sample + Self.sample
-        let expected = whole.consume(text)
-        // Split by scalar, so that \r and \n can arrive separately.
-        let actual = text.unicodeScalars.flatMap { pieces.consume(String($0)) }
-        #expect(expected.count == 1)
-        #expect(actual == expected)
+    @Test(arguments: ["", "\n\n", "garbage", ",,,,,,", "tcp4 1.2.3.4:5<->6.7.8.9:10,en0,Established,1,2,", "x.1,,,0,0,\ntcp4 <->,,,,,"])
+    func ignoresMalformedInput(text: String) {
+        #expect(NettopParser.parse(text).isEmpty)
     }
 }
 

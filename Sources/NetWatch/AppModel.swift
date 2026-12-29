@@ -89,8 +89,6 @@ final class AppModel {
 
     let firewall = FirewallController()
     let isSample = SampleData.isRequested
-    /// History is only read while a window can show it.
-    @ObservationIgnored var isDashboardVisible = true { didSet { if isDashboardVisible { refreshSoon() } } }
     @ObservationIgnored var onQuestionsChanged: (() -> Void)?
 
     // MARK: Private
@@ -103,6 +101,7 @@ final class AppModel {
     @ObservationIgnored private var maintenanceTask: Task<Void, Never>?
     private static let log = Logger(subsystem: FilterIdentifiers.app, category: "model")
     private static let bars = 30
+    static let dashboardID = "dashboard"
 
     init() {
         let preferences = Preferences.load()
@@ -147,7 +146,16 @@ final class AppModel {
             removeExpiredRules()
         }
         await pipeline.setPolicy(policy)
-        await refresh()
+        refreshTask = Task { [weak self] in
+            while !Task.isCancelled {
+                await self?.refresh()
+                try? await Task.sleep(for: .seconds(2))
+            }
+        }
+        NotificationCenter.default.addObserver(
+            forName: NSWindow.didChangeOcclusionStateNotification, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.refreshSoon() }
+            }
         guard !isSample else { return }
 
         firewall.link?.onReport = { [weak self] reports in
@@ -166,12 +174,6 @@ final class AppModel {
                 let bundleID = app?.bundleIdentifier
                 Task { @MainActor in self?.appQuit(bundleID: bundleID) }
             }
-        refreshTask = Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(2))
-                await self?.refresh()
-            }
-        }
         maintenanceTask = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.prune()
@@ -206,12 +208,10 @@ final class AppModel {
     private func startMonitor() {
         guard monitorTask == nil else { return }
         monitorTask = Task { [weak self, pipeline] in
-            // nettop can exit, for example across sleep; start it again after a pause.
             while !Task.isCancelled {
-                for await samples in NettopSource().samples() {
-                    await self?.attempt { try await pipeline.ingest(samples: samples) }
-                }
-                try? await Task.sleep(for: .seconds(5))
+                await self?.attempt { try await pipeline.ingest(samples: NettopSource.sample()) }
+                // Totals are cumulative, so sampling less often while hidden loses no traffic of open connections.
+                try? await Task.sleep(for: .seconds(self?.isDashboardVisible == true ? 2 : 5))
             }
         }
     }
@@ -226,6 +226,11 @@ final class AppModel {
     }
 
     // MARK: - Refresh
+
+    /// History is only read while the dashboard is on screen, not merely open.
+    private var isDashboardVisible: Bool {
+        NSApp.windows.contains { $0.identifier?.rawValue == Self.dashboardID && $0.occlusionState.contains(.visible) }
+    }
 
     private func refreshSoon() {
         Task { await refresh() }

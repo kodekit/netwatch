@@ -26,7 +26,7 @@ firewall:      FilterDataProvider ─XPC──┘        (actor)
 
 **Failing open or closed.** A missing or unreadable policy means monitor mode. If the extension crashes, [macOS drops new flows](https://developer.apple.com/forums/thread/850772) until it restarts.
 
-**nettop for monitoring.** It is the only documented, unprivileged source of per-connection byte counts for every process. One long-lived process is read through a pseudo-terminal, because its output is block-buffered on a pipe.
+**nettop for monitoring.** It is the only documented, unprivileged source of per-connection byte counts for every process. It runs once per sample, every 2 seconds while the dashboard is on screen and every 5 otherwise. A run costs about 30 ms of CPU time. Its continuous mode costs the same but spins when its input ends and outlives a killed parent.
 
 **SwiftPM and a script, no Xcode project.** `scripts/build.sh` assembles the bundle, so there is no generated project file to keep in step.
 

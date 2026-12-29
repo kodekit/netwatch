@@ -8,6 +8,8 @@
   const report = (type, value) =>
     window.webkit?.messageHandlers?.map?.postMessage({ type, value: value ?? null });
 
+  addEventListener("error", (event) => report("problem", event.message));
+
   const theme = () => {
     const css = getComputedStyle(document.documentElement);
     return Object.fromEntries(["allowed", "blocked", "unknown"]
@@ -190,7 +192,10 @@
       map.on("click", () => report("select", null));
       map.once("idle", () => report("ready"));
       // A failed style means no base map at all; single failed tiles are left alone.
-      map.on("error", () => { if (!map.isStyleLoaded() && !map.getSource("arcs")) useOfflineStyle(); });
+      map.on("error", (event) => {
+        report("problem", String(event.error?.message ?? event.error));
+        if (!map.isStyleLoaded() && !map.getSource("arcs")) useOfflineStyle();
+      });
       dark.addEventListener("change", applyStyle);
     },
     update(next) {

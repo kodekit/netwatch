@@ -47,8 +47,6 @@ struct DashboardView: View {
         .sheet(isPresented: Binding(get: { !model.preferences.hasCompletedSetup && !model.isSample }, set: { _ in })) {
             SetupView()
         }
-        .onAppear { model.isDashboardVisible = true }
-        .onDisappear { model.isDashboardVisible = false }
     }
 }
 

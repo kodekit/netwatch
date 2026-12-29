@@ -6,7 +6,7 @@ struct NetWatchApp: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
 
     var body: some Scene {
-        Window("NetWatch", id: "dashboard") {
+        Window("NetWatch", id: AppModel.dashboardID) {
             DashboardView()
                 .environment(delegate.model)
                 .frame(minWidth: 980, minHeight: 600)
@@ -63,7 +63,7 @@ private struct MenuBarMenu: View {
         Text(FirewallStatus(model: model).title)
         Divider()
         Button("Open Dashboard") {
-            openWindow(id: "dashboard")
+            openWindow(id: AppModel.dashboardID)
             NSApp.activate()
         }
         if model.firewall.isRunning {

@@ -5,23 +5,22 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 FAILED=0
 OUT=screenshots; mkdir -p $OUT
-APP=dist/NetWatch.app/Contents/MacOS/NetWatch
 DOMAIN=io.github.kodekit.netwatch
 DB="$HOME/Library/Application Support/NetWatch/netwatch.sqlite"
 
 launch() { # page  extra arguments…
   local page=$1; shift
-  "$PWD/$APP" -page "$page" -ApplePersistenceIgnoreState YES "$@" >>$OUT/app.log 2>&1 &
-  PID=$!
+  open -n dist/NetWatch.app --stdout "$PWD/$OUT/app.log" --stderr "$PWD/$OUT/app.log" \
+    --args -page "$page" -ApplePersistenceIgnoreState YES "$@"
+  for _ in {1..20}; do PID=$(pgrep -x NetWatch) && return; sleep 0.5; done
+  echo "NetWatch did not start" >&2; exit 1
 }
 capture() { # name  seconds to wait
   sleep "$2"
   kill -0 "$PID" || { echo "NetWatch exited early" >&2; cat $OUT/app.log; exit 1; }
-  osascript -e 'tell application "System Events" to set frontmost of process "NetWatch" to true' || true
-  sleep 1
   screencapture -x "$OUT/$1.png"
 }
-quit() { kill "$PID"; wait "$PID" 2>/dev/null || true; }
+quit() { kill "$PID"; while kill -0 "$PID" 2>/dev/null; do sleep 0.2; done; }
 
 # First run shows the setup sheet.
 launch Map; capture 0-first-run 6; quit
@@ -49,7 +48,6 @@ kill $TRAFFIC 2>/dev/null || true
 EVENTS=$(sqlite3 "$DB" 'SELECT COUNT(*) FROM events')
 BYTES=$(sqlite3 "$DB" 'SELECT COALESCE(SUM(bytes_in), 0) FROM traffic')
 echo "Recorded $EVENTS events and $BYTES bytes received"
-log show --last 2m --style compact --predicate "subsystem == '$DOMAIN'" | tail -20 | tee $OUT/unified.log
 if (( EVENTS == 0 || BYTES == 0 )); then
   echo "error: no traffic was recorded" >&2
   FAILED=1
@@ -60,4 +58,5 @@ launch Map -SampleData YES; capture 3-sample-map 14; quit
 launch Rules -SampleData YES; capture 4-sample-rules 6; quit
 osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true' || true
 launch Map -SampleData YES; capture 5-sample-map-dark 14; quit
+log show --last 3m --style compact --info --debug --predicate "subsystem == '$DOMAIN'" | tail -40 | tee $OUT/unified.log
 exit $FAILED

@@ -3,11 +3,11 @@ import NetWatchCore
 import SwiftUI
 
 extension UInt64 {
-    var byteText: String { Int64(clamping: self).formatted(.byteCount(style: .file)) }
+    var byteText: String { Int64(clamping: self).formatted(.byteCount(style: .file, spellsOutZero: false)) }
 }
 
 extension Double {
-    var rateText: String { Int64(self).formatted(.byteCount(style: .file)) + "/s" }
+    var rateText: String { Int64(self).formatted(.byteCount(style: .file, spellsOutZero: false)) + "/s" }
 }
 
 /// One colour per meaning, used by every view. Blue and amber stay distinct for colour-blind users.

@@ -17,92 +17,70 @@ public struct SocketSample: Hashable, Sendable {
     }
 }
 
-/// Turns the CSV from `nettop -L 0 -x -n -J interface,state,bytes_in,bytes_out` into samples.
+/// Reads the CSV from `nettop -L 1 -x -n -J interface,state,bytes_in,bytes_out`.
 ///
-/// Each sample starts with a header line, followed by a process line (`name.pid,,,in,out,`)
-/// and one line per socket (`tcp4 local<->remote,interface,state,in,out,`). See nettop(1).
-public struct NettopParser: Sendable {
+/// After a header there is a line per process (`name.pid,,,in,out,`), each followed by a line
+/// per socket (`tcp4 local<->remote,interface,state,in,out,`). See nettop(1).
+public enum NettopParser {
     /// interface, state, bytes in, bytes out, and the empty field after the final comma.
     private static let trailingColumns = 5
 
-    private var pending = ""
-    private var process: (name: String, pid: Int32)?
-    private var sockets: [SocketSample] = []
-    private var listening: Set<String> = []
-    private var hasHeader = false
+    /// Sockets that have a remote end. Listening sockets are used only to work out direction.
+    public static func parse(_ text: String) -> [SocketSample] {
+        var process: (name: String, pid: Int32)?
+        var sockets: [SocketSample] = []
+        var listening: Set<String> = []
 
-    public init() {}
-
-    /// Feeds raw output; returns every sample completed by it.
-    public mutating func consume(_ text: String) -> [[SocketSample]] {
-        pending += text
-        var completed: [[SocketSample]] = []
-        // A pty ends lines with \r\n, which Swift treats as a single newline character.
-        while let end = pending.firstIndex(where: \.isNewline) {
-            let line = String(pending[..<end])
-            pending.removeSubrange(...end)
-            if let sample = consume(line: line) { completed.append(sample) }
+        for line in text.split(whereSeparator: \.isNewline) {
+            let fields = line.split(separator: ",", omittingEmptySubsequences: false)
+            guard fields.count > trailingColumns, !fields[0].isEmpty else { continue }
+            guard fields[0].contains("<->") else {
+                // A process name may itself contain commas, so count columns from the end.
+                process = parseProcess(fields.dropLast(trailingColumns).joined(separator: ","))
+                continue
+            }
+            guard let process, let socket = parseSocket(fields) else { continue }
+            if fields[2] == "Listen" { listening.insert("\(process.pid)/\(socket.localPort)") }
+            guard let address = socket.remote.address, let port = socket.remote.port else { continue }
+            sockets.append(SocketSample(
+                pid: process.pid, processName: process.name, transport: socket.transport, direction: .outgoing,
+                localPort: socket.localPort, remoteAddress: address, remotePort: port,
+                bytesIn: UInt64(fields[3]) ?? 0, bytesOut: UInt64(fields[4]) ?? 0))
         }
-        return completed
+
+        // A connection on a port the same process listens on was opened by the other side.
+        for index in sockets.indices where listening.contains("\(sockets[index].pid)/\(sockets[index].localPort)") {
+            sockets[index].direction = .incoming
+        }
+        return sockets
     }
 
-    private mutating func consume(line: String) -> [SocketSample]? {
-        let fields = line.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
-        guard fields.count > Self.trailingColumns else { return nil }
-        if fields[0].isEmpty, fields[1] == "interface" { return startSample() }
-        if let socket = parseSocket(fields) {
-            sockets.append(socket)
-        } else if !fields[0].contains("<->") {
-            // A process name may itself contain commas, so count columns from the end.
-            process = Self.parseProcess(fields.dropLast(Self.trailingColumns).joined(separator: ","))
-        }
-        return nil
-    }
+    private typealias Endpoint = (address: IPAddress?, port: UInt16?)
 
-    private mutating func startSample() -> [SocketSample]? {
-        defer {
-            sockets.removeAll(keepingCapacity: true)
-            listening.removeAll(keepingCapacity: true)
-            process = nil
-            hasHeader = true
-        }
-        guard hasHeader else { return nil }
-        return sockets.map { socket in
-            var socket = socket
-            // A connection on a port the same process listens on was opened by the other side.
-            if listening.contains("\(socket.pid)/\(socket.localPort)") { socket.direction = .incoming }
-            return socket
-        }
-    }
-
-    private mutating func parseSocket(_ fields: [String]) -> SocketSample? {
+    private static func parseSocket(_ fields: [Substring]) -> (transport: TransportProtocol, localPort: UInt16, remote: Endpoint)? {
         let head = fields[0].split(separator: " ", maxSplits: 1)
-        guard let process, head.count == 2, let separator = head[1].range(of: "<->") else { return nil }
+        guard head.count == 2, let separator = head[1].range(of: "<->") else { return nil }
         let kind = head[0]
         let transport: TransportProtocol
-        if kind.hasPrefix("tcp") { transport = .tcp }
-        else if kind.hasPrefix("udp") || kind.hasPrefix("quic") { transport = .udp }
-        else { return nil }
-
+        if kind.hasPrefix("tcp") {
+            transport = .tcp
+        } else if kind.hasPrefix("udp") || kind.hasPrefix("quic") {
+            transport = .udp
+        } else {
+            return nil
+        }
         let isIPv4 = kind.hasSuffix("4")
-        let local = Self.parseEndpoint(head[1][..<separator.lowerBound], isIPv4: isIPv4)
-        let remote = Self.parseEndpoint(head[1][separator.upperBound...], isIPv4: isIPv4)
-        guard let localPort = local.port else { return nil }
-        if fields[2] == "Listen" { listening.insert("\(process.pid)/\(localPort)") }
-        guard let address = remote.address, let remotePort = remote.port else { return nil }
-        return SocketSample(
-            pid: process.pid, processName: process.name, transport: transport, direction: .outgoing,
-            localPort: localPort, remoteAddress: address, remotePort: remotePort,
-            bytesIn: UInt64(fields[3]) ?? 0, bytesOut: UInt64(fields[4]) ?? 0)
+        guard let localPort = parseEndpoint(head[1][..<separator.lowerBound], isIPv4: isIPv4).port else { return nil }
+        return (transport, localPort, parseEndpoint(head[1][separator.upperBound...], isIPv4: isIPv4))
     }
 
-    private static func parseProcess(_ text: String) -> (String, Int32)? {
+    private static func parseProcess(_ text: String) -> (name: String, pid: Int32)? {
         guard let dot = text.lastIndex(of: "."), let pid = Int32(text[text.index(after: dot)...]) else { return nil }
         return (String(text[..<dot]), pid)
     }
 
     /// IPv4 separates the port with a colon, IPv6 with a dot.
-    private static func parseEndpoint(_ text: Substring, isIPv4: Bool) -> (address: IPAddress?, port: UInt16?) {
+    private static func parseEndpoint(_ text: Substring, isIPv4: Bool) -> Endpoint {
         guard let split = text.lastIndex(of: isIPv4 ? ":" : ".") else { return (nil, nil) }
         return (IPAddress(String(text[..<split])), UInt16(text[text.index(after: split)...]))
     }

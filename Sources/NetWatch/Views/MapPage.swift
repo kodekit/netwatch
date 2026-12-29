@@ -1,6 +1,7 @@
 import NetWatchCore
 import SwiftUI
 import WebKit
+import os
 
 /// Centre column: estimated locations of current connections.
 struct MapPage: View {
@@ -165,6 +166,7 @@ private struct MapView: NSViewRepresentable {
     }
 
     final class Coordinator: NSObject, WKNavigationDelegate {
+        private static let log = Logger(subsystem: FilterIdentifiers.app, category: "map")
         weak var webView: WKWebView?
         var onSelect: (String?) -> Void = { _ in }
         var onOffline: () -> Void = {}
@@ -217,6 +219,7 @@ private struct MapView: NSViewRepresentable {
             switch type {
             case "select": onSelect(message["value"] as? String)
             case "offline": onOffline()
+            case "problem": Self.log.error("Map: \(message["value"] as? String ?? "", privacy: .public)")
             default: break
             }
         }
