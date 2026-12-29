@@ -53,6 +53,7 @@ traffic() {
 traffic & TRAFFIC=$!
 trap 'kill $TRAFFIC 2>/dev/null || true' EXIT
 launch Map; capture 1-live-map 30
+check "the dashboard is in front" test "$(lsappinfo info -only pid "$(lsappinfo front)")" = "\"pid\"=$PID"
 scripts/memory.sh "dashboard open, showing the map" | tee $OUT/resources.txt
 # Processor time used over ten seconds.
 cpu() { local a b; a=$(seconds "$1"); sleep 10; b=$(seconds "$1"); echo "$2: $(echo "($b - $a) * 10" | bc)% of one core" | tee -a $OUT/resources.txt; }

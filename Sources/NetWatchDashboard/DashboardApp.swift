@@ -33,6 +33,9 @@ struct DashboardApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let model = DashboardModel()
 
+    /// The agent has no Dock icon, and a program it starts would inherit that.
+    func applicationWillFinishLaunching(_ notification: Notification) { NSApp.setActivationPolicy(.regular) }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.activate()
         model.start()
