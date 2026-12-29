@@ -44,7 +44,8 @@ import Testing
     }
 
     @Test func refusesTCPWithAReset() throws {
-        let reset = try #require(Packet(try #require(Packet(Self.synIPv4)).refusal()))
+        let packet = try #require(Packet(Self.synIPv4))
+        let reset = try #require(Packet(packet.refusal()))
         #expect(reset.source.description == "1.1.1.1" && reset.sourcePort == 443 && reset.destinationPort == 50_000)
         #expect(reset.bytes[33] == 0x14 && Array(reset.bytes[28..<32]) == [1, 2, 3, 5])
         #expect(reset.segment == Array(reset.bytes[20...]))
