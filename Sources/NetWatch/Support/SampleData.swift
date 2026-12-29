@@ -23,7 +23,7 @@ actor SampleAgent: AgentClient {
         case .setPreferences(let new): preferences = new
         default: break
         }
-        return AgentReply(build: "", preferences: preferences, rules: try await store.rules(), firewall: .off, opensAtLogin: false,
+        return AgentReply(build: "", preferences: preferences, rules: try await store.rules(), firewall: .off,
                           activity: activity, events: events)
     }
 
