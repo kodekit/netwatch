@@ -25,7 +25,8 @@ struct DashboardView: View {
                 case .rules: RulesPage()
                 }
             }
-            .frame(minWidth: 380, maxWidth: .infinity, maxHeight: .infinity)
+            // No minimum here: SwiftUI adds the inspector's width to it and overflows small windows.
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .safeAreaInset(edge: .top, spacing: 0) { ErrorBar() }
         }
         .inspector(isPresented: $showsSummary) {

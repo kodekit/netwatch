@@ -1,6 +1,5 @@
 import AppKit
 import SwiftUI
-import os
 
 @main
 struct NetWatchApp: App {
@@ -11,12 +10,10 @@ struct NetWatchApp: App {
             DashboardView()
                 .environment(delegate.model)
                 .frame(minWidth: 980, minHeight: 600)
-                .onGeometryChange(for: CGSize.self) { $0.size } action: { Logger(subsystem: "io.github.kodekit.netwatch", category: "diag").error("content \($0.debugDescription, privacy: .public)") }
         }
         .defaultWindowPlacement { _, context in
             // Never larger than a small or scaled display.
             let screen = context.defaultDisplay.visibleRect.size
-            Logger(subsystem: "io.github.kodekit.netwatch", category: "diag").error("screen \(screen.debugDescription, privacy: .public)")
             return WindowPlacement(size: CGSize(width: min(1_280, screen.width), height: min(780, screen.height)))
         }
 

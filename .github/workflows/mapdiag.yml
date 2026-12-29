@@ -1,4 +1,4 @@
-name: Map diagnosis 2
+name: Map diagnosis 3
 on: { push: { paths: ['.github/workflows/mapdiag.yml'] } }
 permissions: { contents: read }
 jobs:
@@ -28,8 +28,10 @@ jobs:
             put("ctx", () => m._contextLost ?? null); m.on("error", e => window.__p.push(String(e.error))); put("raf", () => window.__raf);
             m.once("render", () => { try { const p = new Uint8Array(4); gl.readPixels(200, 200, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, p); lines.push("pixel " + p + " fb " + gl.getParameter(gl.FRAMEBUFFER_BINDING)); } catch (e) { lines.push("px " + e); } show(); });
             m.triggerRepaint();
-            const show = () => { let d = document.getElementById("dd") || document.body.appendChild(document.createElement("pre")); d.id = "dd"; d.style.cssText = "position:fixed;top:60px;left:5px;right:5px;z-index:99;background:#ff0;color:#000;font:11px monospace;white-space:pre-wrap"; d.textContent = lines.join("\n"); };
-            show(); }, 12000);
+            const show = () => {
+              const img = new Image(); img.src = c.toDataURL(); img.style.cssText = "position:absolute;inset:0;width:100%;height:100%";
+              c.after(img); window.webkit.messageHandlers.map.postMessage({type: "problem", value: "DIAG " + lines.join(" | ")}); };
+            }, 12000);
           window.__p = []; window.__raf = 0; (function f(){ window.__raf++; requestAnimationFrame(f); })();
           addEventListener("unhandledrejection", e => window.__p.push("rej " + e.reason));
           addEventListener("securitypolicyviolation", e => window.__p.push("csp " + e.violatedDirective + " " + e.blockedURI));
