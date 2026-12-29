@@ -37,8 +37,6 @@ for name in allowme blockme askme stayer listener; do clang -Wno-everything -o "
 swiftc -o "$T/modern" Tests/Firewall/modern.swift && cp "$T/modern" "$T/modernblock" || exit 1
 ditto dist/NetWatch.app $APP
 sudo python3 Tests/Firewall/peer.py 7001 > "$T/peer.log" 2>&1 &
-# Refusals travel through this Mac's own address, which must be on an ordinary interface. Nobody answers at fd88::2.
-sudo ifconfig "$(route -n get default | awk '/interface/{print $2}')" inet6 fd88::1 prefixlen 64 alias
 sleep 2
 
 echo "== learn what this machine itself needs"
@@ -71,6 +69,10 @@ expect "blocked TCP" refused "$T/blockme" tcp 1.1.1.1 443
 expect "allowed UDP" ^answered "$T/allowme" udp 1.1.1.1 53
 expect "blocked UDP" refused "$T/blockme" udp 1.1.1.1 53
 expect "allowed IPv6 TCP" ^connected "$T/allowme" tcp fd66::2 80
+# Refusals travel through this Mac's own address, which must be on an ordinary interface. Nobody answers at fd88::2.
+LAN=$(route -n get default | awk '/interface/{print $2}')
+sudo ifconfig "$LAN" inet6 fd88::1 prefixlen 64 alias; sleep 3
+ifconfig "$LAN" | grep inet6; route -n get -inet6 fd88::2
 expect "blocked IPv6 TCP" refused "$T/blockme" tcp fd88::2 80
 expect "allowed IPv6 UDP" ^answered "$T/allowme" udp fd66::2 53
 expect "blocked IPv6 UDP" refused "$T/blockme" udp fd88::2 53
@@ -105,6 +107,8 @@ sleep 2; limit 10 screencapture -x "$OUT/8-firewall-active.png"
 sqlite3 "$DB" "SELECT app, decision, json_extract(CAST(body AS TEXT),'\$.reason') FROM events WHERE app LIKE 'path:$T%' ORDER BY first_seen DESC LIMIT 14" | sed "s|$T/||"
 
 kill $SOCKETS
+ifconfig "$LAN" | grep inet6
+sqlite3 "$DB" "SELECT CAST(body AS TEXT) FROM events WHERE CAST(body AS TEXT) LIKE '%fd88%'" | cut -c1-420
 echo "== connections nobody owned"
 sqlite3 "$DB" "SELECT json_extract(CAST(body AS TEXT),'\$.localPort'), CAST(body AS TEXT) FROM events WHERE app='unknown' LIMIT 6" | cut -c1-420 | while IFS='|' read -r port body; do
   echo "$body"; grep "\.$port " "$T/sockets.log" | sort | uniq -c | head -3 | cut -c1-220
