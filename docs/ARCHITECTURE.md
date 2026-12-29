@@ -47,13 +47,17 @@ TCP has a recognisable first packet (SYN without ACK), so the rest of the connec
 
 **Nothing in `/etc` changes.** macOS's own `pf.conf` evaluates every anchor below `com.apple`, so the rules live in `com.apple/netwatch`. The helper checks every 10 seconds that they are still in place and tells the agent if other software has replaced the main rules.
 
-**Failing open or closed.** In monitor mode or while paused the rules are removed and connections do not touch the helper. A missing or unreadable policy means monitor mode. If the helper crashes, new connections wait until launchd restarts it a few seconds later.
+**Failing open or closed.** In monitor mode or while paused the rules are removed and connections do not touch the helper. A missing or unreadable policy means monitor mode, which is also the state right after installation. If the helper crashes, new connections wait until launchd restarts it a few seconds later.
 
 **Who may control it.** `helper.sh` records the code signature requirement of the app that installs it, in a file only root can write. For an ad-hoc signed app that is its exact hash, so a changed copy is refused until it is installed again.
 
 **What it is not.** NetWatch controls ordinary software. A program written to evade it could send UDP over IPv4 with the same mark, and anything running as root can remove the rules.
 
 ## Decisions
+
+**Allowed until blocked.** An app without a rule can connect, so a program NetWatch has never seen keeps working, also while NetWatch is closed. Asking and blocking are settings (`FirewallPolicy.DefaultAction`). Up to version 0.3.0 the default was to ask; `Preferences.version` moves those installs over once. Installing the helper deletes its saved policy, so an old default cannot act before the agent sends the current one.
+
+**Domain names come from DNS answers.** The helper reads unencrypted answers on UDP port 53 on every interface, loopback included. A DNS service on this Mac therefore works with domain rules even when it caches or uses encrypted DNS itself, if it answers on port 53. Traffic on loopback is never filtered.
 
 **Ask holds the connection.** The app keeps retrying the first packet by itself while the question is open. If NetWatch is closed there is nobody to ask, so the connection is blocked and logged.
 

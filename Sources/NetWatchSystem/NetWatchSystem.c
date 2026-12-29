@@ -170,8 +170,9 @@ int nw_open_dns_capture(const char *interface, int *link_header, int *buffer_siz
     if (fd < 0) return -1;
     struct ifreq request = {0};
     strlcpy(request.ifr_name, interface, sizeof request.ifr_name);
-    u_int on = 1, off = 0, type, size;
-    if (ioctl(fd, BIOCSETIF, &request) || ioctl(fd, BIOCIMMEDIATE, &on) || ioctl(fd, BIOCSSEESENT, &off)
+    // On loopback every packet is both sent and received. Seeing one twice does no harm.
+    u_int on = 1, see_sent = !strncmp(interface, "lo", 2), type, size;
+    if (ioctl(fd, BIOCSETIF, &request) || ioctl(fd, BIOCIMMEDIATE, &on) || ioctl(fd, BIOCSSEESENT, &see_sent)
         || ioctl(fd, BIOCGDLT, &type) || ioctl(fd, BIOCGBLEN, &size)) return fail(fd);
     if (type != DLT_EN10MB && type != DLT_NULL) { errno = ENOTSUP; return fail(fd); }
     u_int ip = type == DLT_EN10MB ? 14 : 4;

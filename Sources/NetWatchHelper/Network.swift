@@ -21,12 +21,12 @@ enum LocalNetwork {
         return found
     }
 
-    /// Interfaces that are up and have an IP address, except loopback.
+    /// Interfaces that are up and have an IP address.
     static func activeInterfaces() -> Set<String> {
         var names: Set<String> = []
         each { interface in
             let flags = Int32(interface.ifa_flags)
-            guard flags & IFF_UP != 0, flags & IFF_LOOPBACK == 0, let family = interface.ifa_addr?.pointee.sa_family,
+            guard flags & IFF_UP != 0, let family = interface.ifa_addr?.pointee.sa_family,
                   Int32(family) == AF_INET || Int32(family) == AF_INET6 else { return }
             names.insert(String(cString: interface.ifa_name))
         }
@@ -46,7 +46,8 @@ enum LocalNetwork {
 }
 
 /// Learns which domain an address belongs to by reading the DNS answers this Mac receives.
-/// Encrypted DNS cannot be read, so names are missing when it is in use.
+/// Includes answers on loopback, from a DNS service on this Mac such as an ad blocker: it may answer from a cache or
+/// use encrypted DNS itself. Otherwise encrypted DNS cannot be read, so names are missing when it is in use.
 final class DNSWatcher: @unchecked Sendable {
     private let queue = DispatchQueue(label: "\(Identifiers.helper).dns", qos: .userInteractive)
     private var captures: [String: DispatchSourceRead] = [:]

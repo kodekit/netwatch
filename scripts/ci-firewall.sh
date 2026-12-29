@@ -45,6 +45,7 @@ sqlite3 "$DB" "SELECT DISTINCT app FROM events" | grep -v "^apple/" | while read
 for name in allowme stayer modern; do rule "path:$T/$name" allow; done
 for name in blockme modernblock listener; do rule "path:$T/$name" block; done
 rule "" block '{"domain":{"_0":"example.org"}}'
+rule "" block '{"domain":{"_0":"local-dns.example"}}'
 
 echo "== before"
 for name in blockme askme; do expect "$name connects" ^connected "$T/$name" tcp 1.1.1.1 443; done
@@ -106,6 +107,24 @@ without_a_rule() {
 without_a_rule open
 quit; without_a_rule closed
 sudo pkill -9 -f netwatch.helper; sleep 6; without_a_rule "closed and helper restarted"
+
+echo "== a program that updates itself"
+# A different file at the same path, first put in place, then deleted under a running copy.
+clang -Wno-everything -O2 -DUPDATED=1 -o "$T/new" Tests/Firewall/client.c
+cmp -s "$T/new" "$T/blockme" && miss "the update is a different file"
+for name in blockme newcomer; do cp "$T/new" "$T/$name.new"; mv -f "$T/$name.new" "$T/$name"; done
+without_a_rule "closed and programs updated"
+"$T/newcomer" later 1.1.1.1 443 > "$T/later.log" 2>&1 &
+sleep 1; mv "$T/newcomer" "$T/moved"; cp "$T/new" "$T/newcomer"; rm "$T/moved"; sleep 6
+expect "still running after its file was replaced" ^connected cat "$T/later.log"
+
+echo "== a DNS service on this Mac"
+sudo python3 Tests/Firewall/dns.py & sleep 2
+expect "address without a known name" ^connected "$T/newcomer" tcp 1.0.0.1 443
+expect "local DNS answers" ^1.0.0.1 dig +short +time=3 @127.0.0.1 www.local-dns.example
+sleep 1; expect "domain rule from a local DNS answer" refused "$T/newcomer" tcp 1.0.0.1 443
+expect "local DNS stays reachable" ^1.0.0.1 dig +short +time=3 @127.0.0.1 other.example
+sudo pkill -f Tests/Firewall/dns.py
 
 echo "== a helper that was stopped by hand"
 sudo launchctl bootout system/$DOMAIN.helper; sleep 2

@@ -14,8 +14,9 @@ A native network monitor and firewall for Intel Macs on macOS Tahoe 26 (tested o
 | `v0.1.1` | Block and allow switch in the app list |
 | `v0.2.0` | Real allow, block and ask, without an Apple developer account |
 | `v0.3.0` | Background agent separate from the window, mode menu, route details |
+| `v0.3.1` | Every app is allowed until the user blocks it; Ask is a setting |
 
-`v0.3.0` is the latest. Development happens on `claude/project-thread-6wttxr`, which is also the default branch.
+`v0.3.1` is the latest. Development happens on `claude/project-thread-6wttxr`, which is also the default branch.
 
 ## The parts
 
@@ -67,9 +68,9 @@ Not tested by the project:
 ## Known limits
 
 - The app is not notarized, so the first launch needs Open Anyway in System Settings, Privacy & Security.
-- Domain rules do not work with encrypted DNS or iCloud Private Relay.
+- Domain rules do not work with encrypted DNS or iCloud Private Relay. A DNS service on the Mac itself is fine if it answers on UDP port 53.
 - Incoming UDP and local discovery (Bonjour, AirDrop) are not filtered. Allowed incoming TCP starts about a second late.
-- After Quit NetWatch nothing can ask, so apps without a rule are blocked. Apple's own software stays allowed by default.
+- With the Ask setting, apps without a rule are blocked after Quit NetWatch, because nothing can ask. Apple's own software stays allowed.
 - Locations are country-level estimates unless a city database is chosen in Settings.
 - A program written to evade the firewall, or anything running as root, can get around it.
 
@@ -81,6 +82,8 @@ sudo /Applications/NetWatch.app/Contents/Resources/helper.sh remove
 
 ## Lessons that are easy to lose
 
+- **The default must be Allow.** With Ask as the default, the helper refused every connection of an app without a rule while NetWatch was closed, and broke other software on the owner's Mac. The owner decided that apps are allowed until blocked.
+- **A helper stopped with `launchctl bootout` comes back at the next restart**, with its last saved policy. Update in the app reinstalls it.
 - **A new version needs the helper updated.** The helper accepts only the exact agent that installed it, by code signature. The app shows Update when they differ.
 - **Never open the agent through Launch Services.** It has its own quarantine flag, so Gatekeeper would ask about it separately. The app starts it as a child process.
 - **Never let the main thread touch `NSWorkspace` icons.** Drawing one waits for another process and froze the window. Request the pixels on another queue.
