@@ -14,6 +14,7 @@ struct SummaryView: View {
             }
         }
         .listStyle(.sidebar)
+        .scrollContentBackground(.hidden)
     }
 
     @ViewBuilder private var overview: some View {

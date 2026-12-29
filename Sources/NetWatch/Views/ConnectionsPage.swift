@@ -33,7 +33,7 @@ struct ConnectionsPage: View {
                 }
                 .help(connection.reason)
             }
-            .width(min: 90, ideal: 110)
+            .width(min: 115, ideal: 120)
             TableColumn("Received", value: \.bytesIn) { Text($0.bytesIn.byteText).monospacedDigit() }.width(75)
             TableColumn("Sent", value: \.bytesOut) { Text($0.bytesOut.byteText).monospacedDigit() }.width(75)
             TableColumn("Last activity", value: \.lastSeen) { Text($0.lastSeen, style: .time) }.width(75)

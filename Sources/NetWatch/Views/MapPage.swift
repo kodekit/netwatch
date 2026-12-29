@@ -144,14 +144,15 @@ private struct MapView: NSViewRepresentable {
         let configuration = WKWebViewConfiguration()
         // No cookies or cache on disk for the tile service.
         configuration.websiteDataStore = .nonPersistent()
+        if let folder = Bundle.main.url(forResource: "Map", withExtension: nil) {
+            configuration.setURLSchemeHandler(BundledPageScheme(folder: folder), forURLScheme: BundledPageScheme.name)
+        }
         configuration.userContentController.add(WeakHandler(context.coordinator), name: "map")
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = context.coordinator
         view.underPageBackgroundColor = .windowBackgroundColor
         context.coordinator.webView = view
-        if let page = Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "Map") {
-            view.loadFileURL(page, allowingReadAccessTo: page.deletingLastPathComponent())
-        }
+        view.load(URLRequest(url: BundledPageScheme.page))
         return view
     }
 
@@ -209,7 +210,7 @@ private struct MapView: NSViewRepresentable {
 
         /// The page itself never navigates; attribution links open in the browser.
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
-            guard let url = action.request.url, !url.isFileURL else { return .allow }
+            guard let url = action.request.url, url.scheme != BundledPageScheme.name else { return .allow }
             if action.navigationType == .linkActivated, url.scheme == "https" { NSWorkspace.shared.open(url) }
             return .cancel
         }

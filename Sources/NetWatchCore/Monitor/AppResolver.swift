@@ -11,6 +11,8 @@ public final class AppResolver: @unchecked Sendable {
 
     private let lock = NSLock()
     private var cache: [CacheKey: AppIdentity] = [:]
+    /// Latest identity per process name, for processes that exit before their path can be read.
+    private var latestByName: [String: AppIdentity] = [:]
     private let cacheLimit = 1_024
 
     public init() {}
@@ -18,11 +20,14 @@ public final class AppResolver: @unchecked Sendable {
     /// Identity for a process seen by the monitor. Based on the file on disk, which is enough for display.
     public func identity(pid: Int32, fallbackName: String) -> AppIdentity {
         guard let path = Self.executablePath(pid: pid) else {
-            return AppIdentity(key: "name:\(fallbackName)", name: fallbackName, path: "")
+            return lock.withLock { latestByName[fallbackName] }
+                ?? AppIdentity(key: "name:\(fallbackName)", name: fallbackName, path: "")
         }
-        return cached(CacheKey(pid: pid, path: path)) {
+        let identity = cached(CacheKey(pid: pid, path: path)) {
             Self.identity(path: path, signature: Self.signature(path: path))
         }
+        lock.withLock { latestByName[fallbackName] = identity }
+        return identity
     }
 
     /// Identity for a flow in the filter. The running process itself is validated, so its key can be trusted.
@@ -44,7 +49,7 @@ public final class AppResolver: @unchecked Sendable {
         if let hit = lock.withLock({ cache[key] }) { return hit }
         let identity = make()
         lock.withLock {
-            if cache.count >= cacheLimit { cache.removeAll(keepingCapacity: true) }
+            if cache.count >= cacheLimit { cache.removeAll(keepingCapacity: true); latestByName.removeAll() }
             cache[key] = identity
         }
         return identity

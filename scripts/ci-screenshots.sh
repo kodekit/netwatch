@@ -23,7 +23,7 @@ capture() { # name  seconds to wait
 quit() { kill "$PID"; while kill -0 "$PID" 2>/dev/null; do sleep 0.2; done; }
 
 # First run shows the setup sheet.
-launch Map; capture 0-first-run 6; quit
+launch Map; capture 0-first-run 15; quit
 defaults write $DOMAIN preferences -data "$(printf '{"hasCompletedSetup":true}' | xxd -p)"
 
 # Real traffic from this machine.
@@ -54,7 +54,10 @@ if (( EVENTS == 0 || BYTES == 0 )); then
 fi
 
 # Sample data, which shows states the runner cannot produce.
-launch Map -SampleData YES; capture 3-sample-map 14; quit
+launch Map -SampleData YES; capture 3-sample-map 14
+ps -o %cpu,rss,time -p "$PID"; sample "$PID" 2 -file $OUT/sample.txt >/dev/null 2>&1 || true
+sed -n '/Call graph/,/Total number/p' $OUT/sample.txt | cut -c1-200 | head -70
+quit
 launch Rules -SampleData YES; capture 4-sample-rules 6; quit
 osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true' || true
 launch Map -SampleData YES; capture 5-sample-map-dark 14; quit

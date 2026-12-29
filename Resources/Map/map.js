@@ -8,7 +8,7 @@
   const report = (type, value) =>
     window.webkit?.messageHandlers?.map?.postMessage({ type, value: value ?? null });
 
-  addEventListener("error", (event) => report("problem", event.message));
+  addEventListener("error", (event) => report("problem", `${event.message} (${event.filename}:${event.lineno})`));
 
   const theme = () => {
     const css = getComputedStyle(document.documentElement);
