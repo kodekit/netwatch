@@ -22,9 +22,10 @@ expect() {
 }
 preferences() { defaults write $DOMAIN preferences -data "$(printf '%s' "$1" | xxd -p | tr -d '\n')"; }
 rule() { # app key or "", action, destination JSON
-  local id app=""; id=$(uuidgen)
+  local id app="" destination=${3:-}; id=$(uuidgen)
+  [[ -n $destination ]] || destination='{"any":{}}'
   [[ -n $1 ]] && app="\"appKey\":\"$1\",\"appName\":\"${1##*/}\","
-  sqlite3 "$DB" "INSERT INTO rules VALUES ('$id', CAST('{\"id\":\"$id\",$app\"destination\":${3:-{\"any\":{\}\}},\"action\":\"$2\",\"lifetime\":\"always\",\"isEnabled\":true,\"createdAt\":0}' AS BLOB))"
+  sqlite3 "$DB" "INSERT INTO rules VALUES ('$id', CAST('{\"id\":\"$id\",$app\"destination\":$destination,\"action\":\"$2\",\"lifetime\":\"always\",\"isEnabled\":true,\"createdAt\":0}' AS BLOB))"
 }
 start() { open $APP --args -page "$1" -ApplePersistenceIgnoreState YES; sleep "$2"; }
 quit() { pkill -x NetWatch; while pgrep -qx NetWatch; do sleep 0.2; done; }
@@ -65,7 +66,7 @@ speed "without the firewall"
 
 echo "== install"
 sudo $APP/Contents/Resources/helper.sh install $APP || exit 1
-(sleep 170; sudo $APP/Contents/Resources/helper.sh remove) & # Never leave the machine cut off.
+(sleep 280; sudo $APP/Contents/Resources/helper.sh remove) & # Never leave the machine cut off.
 sudo cat "/Library/Application Support/NetWatch/client-requirement"
 preferences '{"hasCompletedSetup":true,"mode":"firewall","defaultAction":"ask"}'
 start Connections 6
