@@ -341,7 +341,7 @@ final class DashboardModel {
         change(.dismissProblem)
     }
 
-    /// Ends the background part too. The helper keeps enforcing rules.
+    /// Ends the background part too, and with it the firewall.
     func quitCompletely() {
         Task {
             _ = try? await agent.send(.quit)

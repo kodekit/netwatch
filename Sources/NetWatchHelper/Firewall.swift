@@ -4,6 +4,7 @@ import NetWatchSystem
 import os
 
 /// Decides about the first packet of every connection, holds it while the user is asked, and reports to the app.
+/// Works only while NetWatch is connected. Without it nothing is redirected or blocked, and the helper ends.
 /// Called from the tunnel, XPC and timer threads, so all state sits behind one lock.
 final class Firewall: @unchecked Sendable {
     private struct Key: Hashable { var transport: TransportProtocol; var isIncoming: Bool; var localPort: UInt16; var remote: IPAddress; var remotePort: UInt16 }
@@ -12,7 +13,7 @@ final class Firewall: @unchecked Sendable {
 
     private static let log = Logger(subsystem: Identifiers.helper, category: "firewall")
     private let lock = NSLock()
-    private var engine: RuleEngine
+    private var engine = RuleEngine(policy: FirewallPolicy())
     private var waiting: [Key: Waiting] = [:]
     private var localAddresses: Set<IPAddress> = []
     private var client: (any HelperClient)?
@@ -26,11 +27,12 @@ final class Firewall: @unchecked Sendable {
     private let decisionLimit = 2_000
     /// Enough for the opening packets of a QUIC connection.
     private let packetLimit = 8
+    /// Time for NetWatch to connect after launchd started the helper for it, or to come back after an update.
+    private let idleTime = 5.0
 
     private let tunnel: Tunnel
     private let names = DNSWatcher()
     private let resolver = AppResolver()
-    private let policyFile: URL
     /// Looking up and validating a program can take a while, and must not delay other connections.
     private let lookups = DispatchQueue(label: "\(Identifiers.helper).lookups", qos: .userInteractive, attributes: .concurrent)
     /// Messages to the app, in order.
@@ -41,9 +43,7 @@ final class Firewall: @unchecked Sendable {
     private let openings = Openings()
     private let timer: DispatchSourceTimer
 
-    init(policyFile: URL) throws {
-        self.policyFile = policyFile
-        engine = RuleEngine(policy: Self.loadPolicy(policyFile))
+    init() throws {
         tunnel = try Tunnel()
         packetFilter = PacketFilter(tunnel: tunnel.name)
         timer = DispatchSource.makeTimerSource(queue: control)
@@ -102,10 +102,8 @@ final class Firewall: @unchecked Sendable {
 
         let (evaluation, client) = lock.withLock {
             var evaluation = engine.evaluate(connection.flow)
-            // Holding a connection only makes sense when the app is there to ask.
-            if evaluation.verdict == .ask && self.client == nil {
-                evaluation = Evaluation(verdict: .block, reason: "Blocked: NetWatch was closed, so it could not ask")
-            }
+            // On its way here when NetWatch was closed.
+            if self.client == nil { evaluation = Evaluation(verdict: .allow, reason: "Allowed: NetWatch was closed") }
             if evaluation.verdict == .ask {
                 connection.reason = "Waiting for your decision"
                 waiting[key]?.connection = connection
@@ -176,7 +174,7 @@ final class Firewall: @unchecked Sendable {
 
     // MARK: - Policy
 
-    func setPolicy(_ policy: FirewallPolicy) -> Bool {
+    func setPolicy(_ policy: FirewallPolicy) {
         let engine = RuleEngine(policy: policy)
         let questions = lock.withLock {
             self.engine = engine
@@ -190,34 +188,25 @@ final class Firewall: @unchecked Sendable {
             }
         }
         control.async { [self] in applyPolicy() }
-        do {
-            try JSONEncoder().encode(policy).write(to: policyFile, options: .atomic)
-            return true
-        } catch {
-            Self.log.error("Could not save the policy: \(error)")
-            return false
-        }
-    }
-
-    /// Falls back to monitor mode, which never blocks, if there is no readable policy.
-    private static func loadPolicy(_ file: URL) -> FirewallPolicy {
-        guard let data = try? Data(contentsOf: file) else { return FirewallPolicy() }
-        do {
-            return try JSONDecoder().decode(FirewallPolicy.self, from: data)
-        } catch {
-            log.error("Saved policy is unreadable, using monitor mode: \(error)")
-            return FirewallPolicy()
-        }
     }
 
     /// On `control`. With nothing to enforce, the redirection is removed and connections do not touch the helper at all.
     private func applyPolicy() {
-        let engine = lock.withLock { self.engine }
+        let (engine, isAttached) = lock.withLock { (self.engine, client != nil) }
         check {
-            guard engine.policy.isEnforced else { return packetFilter.turnOff() }
+            guard isAttached && engine.policy.isEnforced else { return packetFilter.turnOff() }
             try packetFilter.turnOn()
             try packetFilter.end(blockedConnections(engine))
         }
+        if !isAttached { control.asyncAfter(deadline: .now() + idleTime) { [self] in endIfUnused() } }
+    }
+
+    /// On `control`. launchd starts the helper again when NetWatch connects.
+    private func endIfUnused() {
+        guard lock.withLock({ client == nil }) else { return }
+        packetFilter.turnOff()
+        Self.log.notice("NetWatch is not running, so the helper ends")
+        exit(0)
     }
 
     /// Open connections that a rule blocks. Those that would only be asked about are left alone.
@@ -274,7 +263,8 @@ final class Firewall: @unchecked Sendable {
             clientSession = nil
             return waiting.values.compactMap(\.connection?.id)
         }
-        for id in questions { resolve(connectionID: id, allow: false, reason: "Blocked: NetWatch closed before you answered") }
+        control.async { [self] in applyPolicy() }
+        for id in questions { resolve(connectionID: id, allow: true, reason: "Allowed: NetWatch was closed") }
     }
 
     /// Call with the lock held.

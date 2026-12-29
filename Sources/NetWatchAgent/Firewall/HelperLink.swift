@@ -50,17 +50,18 @@ final class HelperLink {
         connection.invalidate()
     }
 
-    func send(_ policy: FirewallPolicy) {
-        guard let data = try? JSONEncoder().encode(policy) else { return }
-        service?.setPolicy(data) { _ in }
+    /// Returns once the helper has the policy.
+    func send(_ policy: FirewallPolicy) async {
+        guard let connection, let data = try? JSONEncoder().encode(policy) else { return }
+        await withCheckedContinuation { continuation in
+            let service = connection.remoteObjectProxyWithErrorHandler { @Sendable _ in continuation.resume() } as? any HelperService
+            service?.setPolicy(data) { _ in continuation.resume() }
+        }
     }
 
     func resolve(_ connectionID: String, allow: Bool) {
+        let service = connection?.remoteObjectProxyWithErrorHandler { @Sendable _ in } as? any HelperService
         service?.resolve(connectionID: connectionID, allow: allow)
-    }
-
-    private var service: (any HelperService)? {
-        connection?.remoteObjectProxyWithErrorHandler { @Sendable _ in } as? any HelperService
     }
 
     private func lost() {

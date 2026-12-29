@@ -12,7 +12,7 @@ final class HelperServer: NSObject, NSXPCListenerDelegate, @unchecked Sendable {
 
     init(folder: URL = HelperServer.folder) throws {
         let requirement = try String(contentsOf: folder.appending(path: "client-requirement"), encoding: .utf8)
-        firewall = try Firewall(policyFile: folder.appending(path: "policy.json"))
+        firewall = try Firewall()
         super.init()
         listener.setConnectionCodeSigningRequirement(requirement.trimmingCharacters(in: .whitespacesAndNewlines))
         listener.delegate = self
@@ -63,7 +63,8 @@ private final class Session: NSObject, HelperService, @unchecked Sendable {
 
     func setPolicy(_ policy: Data, reply: @escaping @Sendable (Bool) -> Void) {
         guard let policy = try? JSONDecoder().decode(FirewallPolicy.self, from: policy) else { return reply(false) }
-        reply(firewall.setPolicy(policy))
+        firewall.setPolicy(policy)
+        reply(true)
     }
 
     func resolve(connectionID: String, allow: Bool) {

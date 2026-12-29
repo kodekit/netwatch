@@ -1,7 +1,6 @@
 // Test client, copied under several names so that each copy is a different program to the firewall.
 //   client tcp|udp <address> <port> [type of service]   one exchange
 //   client stay <address> <port>                        sends a byte twice a second until the connection ends
-//   client later <address> <port>                       connects after five seconds
 //   client listen <port>                                accepts one connection
 #include <arpa/inet.h>
 #include <errno.h>
@@ -27,7 +26,6 @@ int main(int count, char **arg) {
         if (bind(s, (struct sockaddr *)&at, sizeof at) || listen(s, 1)) return result(strerror(errno), 0);
         return result(accept(s, NULL, NULL) >= 0 ? "accepted" : strerror(errno), 0);
     }
-    if (!strcmp(arg[1], "later")) sleep(5);
     int udp = !strcmp(arg[1], "udp");
     struct addrinfo hint = {.ai_socktype = udp ? SOCK_DGRAM : SOCK_STREAM, .ai_flags = AI_NUMERICHOST}, *to;
     if (getaddrinfo(arg[2], arg[3], &hint, &to)) return result("bad address", 0);

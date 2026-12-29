@@ -3,7 +3,7 @@ import Foundation
 /// XPC contract between the app and the firewall helper. Payloads are JSON so both sides can evolve.
 @objc public protocol HelperService: Sendable {
     /// Registers the calling app for live reports and replaces the policy (`FirewallPolicy`).
-    /// The policy is saved, so it also applies while the app is closed.
+    /// It applies until the app disconnects. Then nothing is blocked and the helper ends.
     func attach(_ policy: Data, reply: @escaping @Sendable (Bool) -> Void)
     func setPolicy(_ policy: Data, reply: @escaping @Sendable (Bool) -> Void)
     /// Answers a connection that is waiting for the user.

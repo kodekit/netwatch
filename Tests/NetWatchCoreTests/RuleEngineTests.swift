@@ -48,22 +48,25 @@ import Testing
         #expect(engine([], fallback: .block, apple: true).evaluate(flow(apple: false)).verdict == .block)
     }
 
-    @Test func everythingIsAllowedUntilBlocked() {
-        let engine = RuleEngine(policy: FirewallPolicy(mode: .firewall, rules: [Rule(appKey: safari, action: .block)]))
-        #expect(engine.evaluate(flow()).verdict == .block)
-        #expect(RuleEngine(policy: FirewallPolicy(mode: .firewall)).evaluate(flow()).verdict == .allow)
+    @Test func newAppsAreAskedAbout() {
+        var preferences = Preferences()
+        #expect(!preferences.policy(rules: []).isEnforced)
+        preferences.mode = .firewall
+        #expect(RuleEngine(policy: preferences.policy(rules: [])).evaluate(flow()).verdict == .ask)
+        #expect(RuleEngine(policy: preferences.policy(rules: [Rule(appKey: safari, action: .allow)])).evaluate(flow()).verdict == .allow)
     }
 
-    @Test func onlyOldSettingsLoseAsk() throws {
+    @Test func onlyOldSettingsMoveToAsk() throws {
         func decoded(_ json: String) throws -> Preferences { try JSONDecoder().decode(Preferences.self, from: Data(json.utf8)) }
-        let old = try decoded(#"{"mode":"firewall","defaultAction":"ask"}"#)
-        #expect(old.defaultAction == .allow)
+        #expect(try decoded(#"{"mode":"firewall","defaultAction":"ask"}"#).defaultAction == .ask)
+        let old = try decoded(#"{"version":2,"mode":"firewall","defaultAction":"allow"}"#)
+        #expect(old.defaultAction == .ask)
         #expect(old.mode == .firewall)
         #expect(try decoded(#"{"defaultAction":"block"}"#).defaultAction == .block)
         // Chosen after the update, so it stays.
         var chosen = old
-        chosen.defaultAction = .ask
-        #expect(try JSONDecoder().decode(Preferences.self, from: JSONEncoder().encode(chosen)).defaultAction == .ask)
+        chosen.defaultAction = .allow
+        #expect(try JSONDecoder().decode(Preferences.self, from: JSONEncoder().encode(chosen)).defaultAction == .allow)
     }
 
     @Test func rulesOverrideTheAppleAllowance() {

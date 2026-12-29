@@ -16,7 +16,7 @@ public enum AgentRequest: Codable, Sendable {
     case clearHistory
     case events(seconds: TimeInterval)
     case dismissProblem
-    /// Stops the agent. The helper keeps enforcing rules.
+    /// Stops the agent, and with it the helper. Nothing is blocked then.
     case quit
 }
 

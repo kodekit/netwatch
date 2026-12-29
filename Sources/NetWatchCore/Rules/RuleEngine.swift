@@ -44,7 +44,7 @@ public struct FirewallPolicy: Codable, Equatable, Sendable {
     public var allowsAppleSoftware: Bool
     public var rules: [Rule]
 
-    /// Whether connections have to be checked at all.
+    /// Whether connections have to be checked at all. If not, the helper does not have to run.
     public var isEnforced: Bool { mode == .firewall && !isPaused }
 
     public init(mode: Mode = .monitor, isPaused: Bool = false, defaultAction: DefaultAction = .allow,

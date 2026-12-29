@@ -17,7 +17,7 @@ miss() { echo "MISS: $1"; FAILED=1; }
 # expect <description> <pattern> <command…>: the command's output must match
 expect() {
   local what=$1 want=$2 got; shift 2
-  got=$(limit 30 "$@" 2>&1 | tr '\n' ' ')
+  if [[ $(type -t "$1") == function ]]; then got=$("$@"); else got=$(limit 30 "$@" 2>&1 | tr '\n' ' '); fi
   if [[ $got =~ $want ]]; then pass "$what ($got)"; else miss "$what (wanted $want, got $got)"; fi
 }
 preferences() { defaults write $DOMAIN preferences -data "$(printf '%s' "$1" | xxd -p | tr -d '\n')"; }
@@ -28,7 +28,26 @@ rule() { # app key or "", action, destination JSON
   sqlite3 "$DB" "INSERT INTO rules VALUES ('$id', CAST('{\"id\":\"$id\",$app\"destination\":$destination,\"action\":\"$2\",\"lifetime\":\"always\",\"isEnabled\":true,\"createdAt\":0}' AS BLOB))"
 }
 start() { open $APP --args -page "$1" -ApplePersistenceIgnoreState YES; sleep "$2"; }
-quit() { pkill -x NetWatch; pkill -x NetWatchAgent; while pgrep -qx "NetWatch|NetWatchAgent"; do sleep 0.2; done; }
+quit() { # Ends both programs without warning, like a crash.
+  pkill -x NetWatch; pkill -x NetWatchAgent; while pgrep -qx "NetWatch|NetWatchAgent"; do sleep 0.2; done
+}
+# What Quit NetWatch in the menu bar does, asked over the dashboard's socket.
+quit_properly() {
+  python3 - "$HOME/Library/Application Support/NetWatch/agent.socket" <<'PY'
+import socket, struct, sys
+agent = socket.socket(socket.AF_UNIX); agent.connect(sys.argv[1])
+message = b'{"quit":{}}'; agent.sendall(struct.pack(">I", len(message)) + message); agent.recv(4)
+PY
+  pkill -x NetWatch; for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -qx NetWatchAgent || return 0; sleep 0.5; done; return 1
+}
+helper() { pgrep -qf "^/Library/PrivilegedHelperTools/$DOMAIN.helper" && echo running || echo stopped; }
+network_is_open() { # after <what>
+  expect "blocked app connects after $1" ^connected "$T/blockme" tcp 1.1.1.1 443
+  expect "app without a rule connects after $1" ^connected "$T/newcomer" tcp 1.1.1.1 443
+  expect "no packet filter rules after $1" ^$ sudo sh -c 'pfctl -a com.apple/netwatch -s rules 2>/dev/null'
+  expect "helper after $1" ^stopped helper_later
+}
+helper_later() { sleep 7; helper; }
 answer() { # Allow or Block, in the question panel
   limit 15 osascript -l JavaScript scripts/click.js 3 $([[ $1 == Allow ]] && echo -47 || echo -113) -29
 }
@@ -56,15 +75,16 @@ speed "without the firewall"
 ( "$T/listener" listen 7001 ) > "$T/listen-before.log"; expect "incoming call accepted" ^accepted cat "$T/listen-before.log"
 
 echo "== install"
-# As left behind by version 0.3, whose default was to ask.
+# As left behind by version 0.3, whose helper enforced this file without NetWatch.
 sudo mkdir -p "/Library/Application Support/NetWatch"
 echo '{"mode":"firewall","isPaused":false,"defaultAction":"ask","allowsAppleSoftware":true,"rules":[]}' | sudo tee "/Library/Application Support/NetWatch/policy.json" >/dev/null
 sudo $APP/Contents/Resources/helper.sh install $APP || exit 1
-(sleep 360; sudo $APP/Contents/Resources/helper.sh remove) & # Never leave the machine cut off.
+(sleep 660; sudo $APP/Contents/Resources/helper.sh remove) & # Never leave the machine cut off.
 sudo cat "/Library/Application Support/NetWatch/client-requirement"
 expect "nothing is blocked before NetWatch connects" ^connected "$T/newcomer" tcp 1.1.1.1 443
-# Settings of version 0.3 too.
-preferences '{"hasCompletedSetup":true,"mode":"firewall","defaultAction":"ask"}'
+expect "helper without NetWatch" ^stopped helper_later
+# Settings of version 0.3.1, whose default was to allow.
+preferences '{"version":2,"hasCompletedSetup":true,"mode":"firewall","defaultAction":"allow"}'
 (while sleep 0.5; do date +%T; netstat -anv -p tcp | grep -v LISTEN; done > "$T/sockets.log") & SOCKETS=$!
 start Connections 6
 pgrep -fl NetWatchHelper\|netwatch.helper; sudo pfctl -a com.apple/netwatch -s rules 2>/dev/null
@@ -97,32 +117,65 @@ for port in 7001 7002; do # IPv4, IPv6
 done
 speed "with the firewall"
 
-echo "== apps without a rule, after an update from version 0.3"
-without_a_rule() {
-  expect "TCP without a rule, NetWatch $1" ^connected "$T/newcomer" tcp 1.1.1.1 443
-  expect "UDP without a rule, NetWatch $1" ^answered "$T/newcomer" udp 1.1.1.1 53
-  expect "IPv6 without a rule, NetWatch $1" ^connected "$T/newcomer" tcp fd66::2 80
-  expect "blocked app, NetWatch $1" refused "$T/blockme" tcp 1.1.1.1 443
-}
-without_a_rule open
-quit; without_a_rule closed
-sudo pkill -9 -f netwatch.helper; sleep 6; without_a_rule "closed and helper restarted"
+echo "== the question, after an update from version 0.3.1"
+# First answer what the machine itself asked, so that the next question is ours.
+for _ in {1..12}; do [[ $(answer Allow) == clicked* ]] || break; sleep 1; done
+for choice in Allow Block; do
+  [[ $choice == Block ]] && { cp "$T/askme" "$T/askme2"; NAME=askme2; WANT=refused; } || { NAME=askme; WANT=^connected; }
+  "$T/$NAME" tcp 1.1.1.1 443 > "$T/$NAME.log" 2>&1 &
+  sleep 3; limit 10 screencapture -x "$OUT/7-ask-$choice.png"
+  [[ -s "$T/$NAME.log" ]] && miss "$NAME is held" || pass "$NAME is held"
+  answer $choice; sleep 2
+  expect "$NAME after $choice" $WANT cat "$T/$NAME.log"
+  expect "$NAME again, from the saved rule" $WANT "$T/$NAME" tcp 1.1.1.1 443
+done
+"$T/newcomer" tcp 1.1.1.1 443 > "$T/unanswered.log" 2>&1 & sleep 49
+expect "blocked without an answer" refused cat "$T/unanswered.log"
+
+echo "== the window is closed"
+osascript -l JavaScript scripts/click.js 0 21 21; sleep 3
+if pgrep -qx NetWatch; then miss "the window closes"; else pass "the window closes"; fi
+expect "helper with the window closed" ^running helper
+expect "still blocked with the window closed" refused "$T/blockme" tcp 1.1.1.1 443
+"$T/newcomer" tcp 1.1.1.1 443 > "$T/held.log" 2>&1 & sleep 3
+[[ -s "$T/held.log" ]] && miss "still asks with the window closed" || pass "still asks with the window closed"
+
+echo "== Quit NetWatch"
+quit_properly && pass "NetWatch quits" || miss "NetWatch quits"
+sleep 1; expect "a held connection is let go" ^connected cat "$T/held.log"
+network_is_open "Quit"
+start Connections 6
+expect "helper after opening NetWatch again, without a password" ^running helper
+expect "blocked again" refused "$T/blockme" tcp 1.1.1.1 443
+limit 10 screencapture -x "$OUT/8-firewall-active.png"
+
+echo "== NetWatch crashes"
+pkill -9 -x NetWatchAgent; pkill -9 -x NetWatch; sleep 1; network_is_open "a crash of NetWatch"
+start Connections 6; expect "blocked after the crash" refused "$T/blockme" tcp 1.1.1.1 443
+echo "== the helper crashes"
+sudo pkill -9 -f netwatch.helper; sleep 8
+expect "blocked after the helper crashed" refused "$T/blockme" tcp 1.1.1.1 443
+expect "allowed after the helper crashed" ^connected "$T/allowme" tcp 1.1.1.1 443
+echo "== both crash"
+sudo pkill -9 -f netwatch.helper; quit; sleep 6; network_is_open "a crash of both"
+echo "== the service is loaded again, as when the Mac starts"
+sudo launchctl bootout system/$DOMAIN.helper; sleep 2
+sudo launchctl bootstrap system /Library/LaunchDaemons/$DOMAIN.helper.plist; network_is_open "a restart"
+start Connections 6; expect "blocked after the restart" refused "$T/blockme" tcp 1.1.1.1 443
 
 echo "== a program that updates itself"
-# A different file at the same path, first put in place, then deleted under a running copy.
+# A different file at the same path.
 clang -Wno-everything -O2 -DUPDATED=1 -o "$T/new" Tests/Firewall/client.c
 cmp -s "$T/new" "$T/blockme" && miss "the update is a different file"
-for name in blockme newcomer; do cp "$T/new" "$T/$name.new"; mv -f "$T/$name.new" "$T/$name"; done
-without_a_rule "closed and programs updated"
-"$T/newcomer" later 1.1.1.1 443 > "$T/later.log" 2>&1 &
-sleep 1; mv "$T/newcomer" "$T/moved"; cp "$T/new" "$T/newcomer"; rm "$T/moved"; sleep 6
-expect "still running after its file was replaced" ^connected cat "$T/later.log"
+for name in blockme allowme; do cp "$T/new" "$T/$name.new"; mv -f "$T/$name.new" "$T/$name"; done
+expect "still blocked after its update" refused "$T/blockme" tcp 1.1.1.1 443
+expect "still allowed after its update" ^connected "$T/allowme" tcp 1.1.1.1 443
 
 echo "== a DNS service on this Mac"
 sudo python3 Tests/Firewall/dns.py & sleep 2
-expect "address without a known name" ^connected "$T/newcomer" tcp 1.0.0.1 443
+expect "address without a known name" ^connected "$T/allowme" tcp 1.0.0.1 443
 expect "local DNS answers" ^1.0.0.1 dig +short +time=3 @127.0.0.1 www.local-dns.example
-sleep 1; expect "domain rule from a local DNS answer" refused "$T/newcomer" tcp 1.0.0.1 443
+sleep 1; expect "domain rule from a local DNS answer" refused "$T/allowme" tcp 1.0.0.1 443
 expect "local DNS stays reachable" ^1.0.0.1 dig +short +time=3 @127.0.0.1 other.example
 sudo pkill -f Tests/Firewall/dns.py
 
@@ -135,23 +188,7 @@ if pgrep -f 'administrator privileges' >/dev/null; then pass "Update asks for th
 pkill -f 'administrator privileges'; quit
 sudo $APP/Contents/Resources/helper.sh install $APP; start Connections 6
 expect "blocked again after the update" refused "$T/blockme" tcp 1.1.1.1 443
-expect "allowed after the update" ^connected "$T/newcomer" tcp 1.1.1.1 443
-quit
-
-echo "== ask"
-preferences '{"version":2,"hasCompletedSetup":true,"mode":"firewall","defaultAction":"ask"}'; start Connections 6
-# First answer what the machine itself asked, so that the next question is ours.
-for _ in 1 2 3 4 5 6; do [[ $(answer Allow) == clicked* ]] || break; sleep 1; done
-for choice in Allow Block; do
-  [[ $choice == Block ]] && { cp "$T/askme" "$T/askme2"; NAME=askme2; WANT=refused; } || { NAME=askme; WANT=^connected; }
-  "$T/$NAME" tcp 1.1.1.1 443 > "$T/$NAME.log" 2>&1 &
-  sleep 3; limit 10 screencapture -x "$OUT/7-ask-$choice.png"
-  [[ -s "$T/$NAME.log" ]] && miss "$NAME is held" || pass "$NAME is held"
-  answer $choice; sleep 2
-  expect "$NAME after $choice" $WANT cat "$T/$NAME.log"
-  expect "$NAME again, from the saved rule" $WANT "$T/$NAME" tcp 1.1.1.1 443
-done
-sleep 2; limit 10 screencapture -x "$OUT/8-firewall-active.png"
+expect "allowed after the update" ^connected "$T/allowme" tcp 1.1.1.1 443
 sqlite3 "$DB" "SELECT app, decision, json_extract(CAST(body AS TEXT),'\$.reason') FROM events WHERE app LIKE 'path:$T%' ORDER BY first_seen DESC LIMIT 14" | sed "s|$T/||"
 
 kill $SOCKETS
@@ -175,20 +212,13 @@ limit 10 screencapture -x "$OUT/9-paused.png"
 main 289 -29; expect "Resume blocks again" refused "$T/blockme" tcp 1.1.1.1 443
 main 75 -36; limit 10 screencapture -x "$OUT/9-mode-menu.png"
 main 97 798; expect "Monitor Only, chosen in the menu, blocks nothing" ^connected "$T/blockme" tcp 1.1.1.1 443
+expect "helper in Monitor Only" ^stopped helper_later
 main 289 -29; expect "Turn On, with the helper installed, blocks again" refused "$T/blockme" tcp 1.1.1.1 443
 
-echo "== the app is closed"
-quit; expect "blocked without the app" refused "$T/blockme" tcp 1.1.1.1 443
-expect "allowed without the app" ^connected "$T/allowme" tcp 1.1.1.1 443
-
-echo "== the helper is killed"
-sudo pkill -9 -f netwatch.helper; sleep 6
-expect "still blocked after a restart" refused "$T/blockme" tcp 1.1.1.1 443
-expect "still allowed after a restart" ^connected "$T/allowme" tcp 1.1.1.1 443
 ps -axo time,rss,comm | grep '[n]etwatch.helper'
 
 echo "== log"
-limit 30 log show --last 4m --style compact --predicate "subsystem BEGINSWITH '$DOMAIN'" | tail -25 | cut -c1-250
+limit 30 log show --last 8m --style compact --predicate "subsystem BEGINSWITH '$DOMAIN'" | tail -25 | cut -c1-250
 sort "$T/peer.log" | uniq -c | sort -rn | head
 
 echo "== crashes"

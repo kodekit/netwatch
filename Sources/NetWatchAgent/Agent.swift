@@ -212,7 +212,7 @@ final class Agent {
 
     private func sendPolicy() {
         let policy = policy
-        firewall.link.send(policy)
+        Task { await firewall.sendPolicy() }
         Task { await pipeline.setPolicy(policy) }
     }
 

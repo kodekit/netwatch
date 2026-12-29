@@ -4,9 +4,9 @@ import NetWatchCore
 /// Installs and removes the firewall helper, keeps the connection to it, and reports its real state.
 final class FirewallController {
     private(set) var state = FirewallState.off
-    /// Called when the helper connects or disconnects.
+    /// Called when the state changes, and when the helper connects or disconnects.
     var onChange: (() -> Void)?
-    /// The policy to send when connecting.
+    /// The current policy.
     var policy: () -> FirewallPolicy = { FirewallPolicy() }
     let link = HelperLink()
 
@@ -18,15 +18,53 @@ final class FirewallController {
     }
 
     /// The helper is connected. It may still report a problem, in which case the state says so.
-    private(set) var isConnected = false
+    /// Not connected while `running` means the helper rests, because nothing is enforced.
+    private(set) var isConnected = false {
+        didSet { if isConnected != oldValue { onChange?() } }
+    }
+    private var isSynchronizing = false
+    private var isStale = false
+    private var needsNewConnection = false
 
+    /// Connects, or connects again to receive all decisions once more.
     func connect() async {
-        guard FileManager.default.fileExists(atPath: Self.service) else { return update(.off) }
-        isConnected = await link.connect(policy: policy())
-        update(isConnected ? .running : .outdated)
+        needsNewConnection = true
+        await synchronize()
     }
 
-    /// launchd restarts the helper within seconds if it ever stops.
+    /// Call when the policy changed. Wakes the helper when it is resting.
+    func sendPolicy() async {
+        if isConnected || state == .running || isSynchronizing { await synchronize() }
+    }
+
+    /// Brings the helper up to date, one step at a time, and lets it end if there is nothing to enforce.
+    private func synchronize() async {
+        isStale = true
+        guard !isSynchronizing else { return }
+        isSynchronizing = true
+        defer { isSynchronizing = false }
+        while isStale {
+            isStale = false
+            guard FileManager.default.fileExists(atPath: Self.service) else {
+                isConnected = false
+                update(.off)
+                continue
+            }
+            if needsNewConnection || !isConnected {
+                needsNewConnection = false
+                isConnected = await link.connect(policy: policy())
+                update(isConnected ? .running : .outdated)
+            } else {
+                await link.send(policy())
+            }
+            if isConnected && !isStale && !policy().isEnforced {
+                link.disconnect()
+                isConnected = false
+            }
+        }
+    }
+
+    /// Connecting makes launchd start the helper again if it ever stops.
     private func reconnect() async {
         isConnected = false
         update(.working)

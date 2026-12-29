@@ -32,13 +32,15 @@ install)
   [ -n "$REQUIREMENT" ] || { echo "Could not read the app's signature" >&2; exit 1; }
   stop
   mkdir -p /Library/PrivilegedHelperTools "$DATA"
-  # Decisions of the previous version. NetWatch sends the current ones when it connects; until then nothing is blocked.
+  # Up to version 0.3.1 the helper kept the rules here and enforced them without NetWatch.
   rm -f "$DATA/policy.json"
   chown root:wheel "$DATA"; chmod 755 "$DATA"
   install -o root -g wheel -m 755 "$APP/Contents/MacOS/NetWatchHelper" "$TOOL"
   xattr -c "$TOOL"
   printf '%s\n' "$REQUIREMENT" > "$DATA/client-requirement"
   chmod 644 "$DATA/client-requirement"
+  # launchd starts the helper when NetWatch connects. It ends by itself when NetWatch quits. SuccessfulExit starts it
+  # again after a crash, so that it can remove its packet filter rules; without a helper they would block everything.
   cat > "$SERVICE" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -47,8 +49,7 @@ install)
 	<key>Label</key><string>$ID</string>
 	<key>Program</key><string>$TOOL</string>
 	<key>MachServices</key><dict><key>$ID</key><true/></dict>
-	<key>RunAtLoad</key><true/>
-	<key>KeepAlive</key><true/>
+	<key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
 	<key>ThrottleInterval</key><integer>3</integer>
 	<key>ProcessType</key><string>Interactive</string>
 </dict>

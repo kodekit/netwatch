@@ -62,7 +62,7 @@ jobs:
   firewall:
     name: Firewall
     runs-on: macos-26-intel
-    timeout-minutes: 20
+    timeout-minutes: 26
     steps:
       - uses: actions/checkout@v6
       - name: Build app
@@ -70,7 +70,7 @@ jobs:
         timeout-minutes: 10
       - name: Enforce rules on live connections
         run: scripts/ci-firewall.sh
-        timeout-minutes: 9
+        timeout-minutes: 13
       # Development branches also print small copies to the log, for reviewers without artifact access.
       - name: Print screenshots
         if: always() && startsWith(github.ref_name, 'claude/')

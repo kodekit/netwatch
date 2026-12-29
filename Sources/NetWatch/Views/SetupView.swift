@@ -15,7 +15,7 @@ struct SetupView: View {
             }
             Picker("Mode", selection: $mode) {
                 choice("Monitor", "Record connections and never block. A good way to start.").tag(OperatingMode.monitor)
-                choice("Firewall", "Block the apps and addresses you choose. Everything else stays connected.").tag(OperatingMode.firewall)
+                choice("Firewall", "Asks about each new app, and blocks it until you allow it.").tag(OperatingMode.firewall)
             }
             .pickerStyle(.radioGroup)
             .labelsHidden()
