@@ -6,7 +6,6 @@ struct SummaryView: View {
     @Environment(DashboardModel.self) private var model
 
     var body: some View {
-        // Not a List: its rows did not follow when the content changed from the overview to a selection.
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 if let selected = model.selectedConnections {
@@ -18,6 +17,8 @@ struct SummaryView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(14)
         }
+        // Every selection starts at its top, not at the scroll position of what was shown before.
+        .id(model.selection)
     }
 
     @ViewBuilder private var overview: some View {

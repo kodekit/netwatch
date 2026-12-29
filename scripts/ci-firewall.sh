@@ -120,6 +120,13 @@ echo "== a new block rule ends open connections"
 sleep 2; quit; sqlite3 "$DB" "DELETE FROM rules WHERE CAST(body AS TEXT) LIKE '%/stayer%'"; rule "path:$T/stayer" block
 start Map 6; expect "open connection was cut" 'connected (Connection reset|Broken pipe|Connection refused)' cat "$T/stay.log"
 
+echo "== changing the mode in the window"
+main() { limit 15 osascript -l JavaScript scripts/click.js 0 "$@"; sleep 3; }
+main 245 -24; expect "Pause lets everything through" ^connected "$T/blockme" tcp 1.1.1.1 443
+limit 10 screencapture -x "$OUT/9-paused.png"
+main 245 -24; expect "Resume blocks again" refused "$T/blockme" tcp 1.1.1.1 443
+main 66 -29; limit 10 screencapture -x "$OUT/9-mode-menu.png"
+
 echo "== the app is closed"
 quit; expect "blocked without the app" refused "$T/blockme" tcp 1.1.1.1 443
 expect "allowed without the app" ^connected "$T/allowme" tcp 1.1.1.1 443

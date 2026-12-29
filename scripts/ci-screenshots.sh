@@ -80,6 +80,12 @@ for wanted in 1 0; do
   else echo "error: rule switch left $(rules) rules, wanted $wanted" >&2; FAILED=1; fi
   if (( wanted )); then capture 2-rule-switch 0; fi
 done
+# From monitoring only to the firewall: the mode menu, then Turn On, which must ask for the password.
+click 66 -29 || true; capture 2-mode-menu 1
+osascript -e 'tell application "System Events" to key code 53' || true
+click 245 -24 || true; sleep 4; capture 2-turn-on 0
+check "Turn On asks for the password" pgrep -f 'administrator privileges'
+pkill -f 'administrator privileges' || true; capture 2-turn-on-cancelled 4
 quit
 kill $TRAFFIC 2>/dev/null || true
 
@@ -94,6 +100,8 @@ fi
 # Sample data, which shows states the runner cannot produce.
 sample_view Map; capture 3-sample-map 14; quit
 sample_view Rules; capture 4-sample-rules 6; quit
+# Details of one connection: the first row, which is an incoming call.
+sample_view Connections; sleep 6; click 300 81 || true; capture 4-connection-details 2; quit
 osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true' || true
 sample_view Map; capture 5-sample-map-dark 14; quit
 log show --last 5m --style compact --info --debug --predicate "subsystem BEGINSWITH '$DOMAIN'" | tail -40 | tee $OUT/unified.log

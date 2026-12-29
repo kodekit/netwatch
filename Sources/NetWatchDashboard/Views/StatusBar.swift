@@ -11,9 +11,16 @@ struct StatusBar: View {
             Circle().fill(status.color(for: model.firewall)).frame(width: 8, height: 8).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 0) {
                 if model.canChangeMode {
-                    Menu(status.title) { ModePicker().pickerStyle(.inline) }
-                        .menuStyle(.button).buttonStyle(.plain).fontWeight(.medium).fixedSize()
-                        .help("Choose what NetWatch does")
+                    Menu {
+                        ModePicker().pickerStyle(.inline)
+                    } label: {
+                        HStack(spacing: 3) {
+                            Text(status.title).fontWeight(.medium)
+                            Image(systemName: "chevron.up.chevron.down").imageScale(.small)
+                        }
+                    }
+                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                    .help("Choose what NetWatch does")
                 } else {
                     Text(status.title).fontWeight(.medium)
                 }
