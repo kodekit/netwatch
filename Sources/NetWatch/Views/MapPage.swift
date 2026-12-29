@@ -154,7 +154,7 @@ private struct MapView: NSViewRepresentable {
         let configuration = WKWebViewConfiguration()
         // No cookies or cache on disk for the tile service.
         configuration.websiteDataStore = .nonPersistent()
-        let page = BundledPageScheme(folder: AppBundle.resources.appending(path: "Map"))
+        let page = BundledPageScheme(folder: Bundle.main.bundleURL.appending(path: "Contents/Resources/Map"))
         configuration.setURLSchemeHandler(page, forURLScheme: BundledPageScheme.name)
         configuration.userContentController.add(WeakHandler(context.coordinator), name: "map")
         let view = WKWebView(frame: .zero, configuration: configuration)
@@ -177,7 +177,7 @@ private struct MapView: NSViewRepresentable {
     }
 
     final class Coordinator: NSObject, WKNavigationDelegate {
-        private static let log = Logger(subsystem: Identifiers.dashboard, category: "map")
+        private static let log = Logger(subsystem: Identifiers.app, category: "map")
         weak var webView: WKWebView?
         var onSelect: (String?) -> Void = { _ in }
         var onOffline: () -> Void = {}

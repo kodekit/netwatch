@@ -1,6 +1,7 @@
 import AppKit
 import NetWatchCore
 import Observation
+import ServiceManagement
 import os
 
 enum TimeRange: String, CaseIterable, Identifiable {
@@ -72,7 +73,6 @@ final class DashboardModel {
     }
     private(set) var rules: [Rule] = []
     private(set) var firewall = FirewallState.off
-    private(set) var opensAtLogin = false
     private(set) var connections: [Connection] = []
     private(set) var summary = TrafficSummary()
     private(set) var errorMessage: String?
@@ -81,6 +81,8 @@ final class DashboardModel {
 
     // MARK: Interface
 
+    /// macOS opens this app, which starts the agent and ends again.
+    private(set) var opensAtLogin = SMAppService.mainApp.status == .enabled
     private(set) var rows: [AppRow] = []
     private(set) var locator: GeoLocator?
     var range = TimeRange.hour { didSet { refreshSoon() } }
@@ -100,7 +102,8 @@ final class DashboardModel {
     @ObservationIgnored private var lastStart = Date.distantPast
     @ObservationIgnored private var rates: [String: Rate] = [:]
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
-    private static let log = Logger(subsystem: Identifiers.dashboard, category: "model")
+    private static let log = Logger(subsystem: Identifiers.app, category: "model")
+    private static let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
     private static let bars = 30
     static let windowID = "dashboard"
 
@@ -108,7 +111,7 @@ final class DashboardModel {
 
     init() {
         agent = isSample ? SampleAgent() : SocketAgent()
-        locator = GeoLocator.bundled(in: AppBundle.resources, cityDatabase: nil)
+        locator = GeoLocator.bundled(in: Bundle.main.resourceURL, cityDatabase: nil)
     }
 
     // MARK: - Lifecycle
@@ -117,7 +120,7 @@ final class DashboardModel {
         refreshTask = Task { [weak self] in
             while !Task.isCancelled {
                 if self?.isVisible == true { await self?.refresh() }
-                try? await Task.sleep(for: .seconds(2))
+                try? await Task.sleep(for: self?.isConnected == true ? .seconds(2) : .milliseconds(300))
             }
         }
         NotificationCenter.default.addObserver(
@@ -143,17 +146,22 @@ final class DashboardModel {
     private func send(_ request: AgentRequest, edit: Int) async -> AgentReply? {
         do {
             let reply = try await agent.send(request)
+            if reply.build != Self.build && !isSample { startAgent() }
             apply(reply, isCurrent: edit == edits)
             return reply
         } catch {
             Self.log.error("\(error)")
             isConnected = false
-            if Date.now.timeIntervalSince(lastStart) > 15 {
-                lastStart = .now
-                agent.start()
-            }
+            startAgent()
             return nil
         }
+    }
+
+    private func startAgent() {
+        // It needs a moment before it answers.
+        guard Date.now.timeIntervalSince(lastStart) > 15 else { return }
+        lastStart = .now
+        agent.start()
     }
 
     private func apply(_ reply: AgentReply, isCurrent: Bool) {
@@ -162,13 +170,12 @@ final class DashboardModel {
         isConnected = true
         if isCurrent {
             if locator == nil || preferences.cityDatabase != reply.preferences.cityDatabase {
-                locator = GeoLocator.bundled(in: AppBundle.resources, cityDatabase: reply.preferences.cityDatabase)
+                locator = GeoLocator.bundled(in: Bundle.main.resourceURL, cityDatabase: reply.preferences.cityDatabase)
             }
             if preferences != reply.preferences { preferences = reply.preferences }
             if rules != reply.rules { rules = reply.rules }
         }
         if firewall != reply.firewall { firewall = reply.firewall }
-        if opensAtLogin != reply.opensAtLogin { opensAtLogin = reply.opensAtLogin }
         if errorMessage != reply.problem { errorMessage = reply.problem }
         if let activity = reply.activity {
             if connections != activity.connections { connections = activity.connections }
@@ -302,7 +309,16 @@ final class DashboardModel {
     }
 
     func removeHelper() { change(.removeHelper) }
-    func setOpensAtLogin(_ opens: Bool) { change(.setOpensAtLogin(opens)) }
+
+
+    func setOpensAtLogin(_ opens: Bool) {
+        do {
+            if opens { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+        } catch {
+            errorMessage = "Could not change the login setting: \(error.localizedDescription)"
+        }
+        opensAtLogin = SMAppService.mainApp.status == .enabled
+    }
 
     private func preferencesChanged() { change(.setPreferences(preferences)) }
 
@@ -328,7 +344,7 @@ final class DashboardModel {
     /// Ends the background part too. The helper keeps enforcing rules.
     func quitCompletely() {
         Task {
-            await send(.quit, edit: edits)
+            _ = try? await agent.send(.quit)
             NSApp.terminate(nil)
         }
     }

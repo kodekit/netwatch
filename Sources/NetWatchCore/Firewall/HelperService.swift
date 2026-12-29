@@ -22,7 +22,7 @@ import Foundation
 
 public enum Identifiers {
     public static let app = "io.github.kodekit.netwatch"
-    public static let dashboard = "io.github.kodekit.netwatch.dashboard"
+    public static let agent = "io.github.kodekit.netwatch.agent"
     /// Also the launchd label, the Mach service and the installed file name; see Resources/helper.sh.
     public static let helper = "io.github.kodekit.netwatch.helper"
 }

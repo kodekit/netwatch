@@ -66,7 +66,7 @@ final class MenuBar: NSObject, NSMenuDelegate {
         return item
     }
 
-    @objc private func openDashboard() { Dashboard.open() }
+    @objc private func openDashboard() { AppBundle.open() }
     @objc private func quit() { agent.quit() }
     @objc private func chooseMode(_ sender: NSMenuItem) {
         if let mode = (sender.representedObject as? String).flatMap(OperatingMode.init) { agent.setMode(mode) }

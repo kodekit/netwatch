@@ -40,7 +40,7 @@ final class FirewallController {
 
     /// macOS asks for an administrator's password.
     func install() async {
-        await runScript(["install", Bundle.main.bundlePath], prompt: "NetWatch wants to install its firewall helper.")
+        await runScript(["install", AppBundle.url.path(percentEncoded: false)], prompt: "NetWatch wants to install its firewall helper.")
     }
 
     /// Restores normal networking and deletes the helper.
@@ -51,9 +51,8 @@ final class FirewallController {
     }
 
     private func runScript(_ arguments: [String], prompt: String) async {
-        guard let script = Bundle.main.path(forResource: "helper", ofType: "sh") else { return }
         update(.working)
-        let command = ([script] + arguments).map { "'" + $0.replacing("'", with: "'\\''") + "'" }.joined(separator: " ")
+        let command = ([AppBundle.resources.appending(path: "helper.sh").path(percentEncoded: false)] + arguments).map { "'" + $0.replacing("'", with: "'\\''") + "'" }.joined(separator: " ")
         do {
             try await Self.runAsAdministrator("/bin/sh " + command, prompt: prompt)
             await connect()

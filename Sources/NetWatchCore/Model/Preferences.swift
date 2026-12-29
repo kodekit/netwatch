@@ -21,6 +21,8 @@ public struct Preferences: Codable, Equatable, Sendable {
     public static let defaultLightStyle = "https://tiles.openfreemap.org/styles/positron"
     public static let defaultDarkStyle = "https://tiles.openfreemap.org/styles/dark"
     private static let key = "preferences"
+    /// The settings file of the app, which the agent reads and writes for it.
+    private static var defaults: UserDefaults { UserDefaults(suiteName: Identifiers.app) ?? .standard }
 
     public init() {}
 
@@ -46,12 +48,12 @@ public struct Preferences: Codable, Equatable, Sendable {
     }
 
     public static func load() -> Preferences {
-        guard let data = UserDefaults.standard.data(forKey: key) else { return Preferences() }
+        guard let data = defaults.data(forKey: key) else { return Preferences() }
         return (try? JSONDecoder().decode(Preferences.self, from: data)) ?? Preferences()
     }
 
     public func save() {
-        UserDefaults.standard.set(try? JSONEncoder().encode(self), forKey: Self.key)
+        Self.defaults.set(try? JSONEncoder().encode(self), forKey: Self.key)
     }
 
     public func policy(rules: [Rule]) -> FirewallPolicy {

@@ -2,18 +2,18 @@
 import PackageDescription
 
 // Three programs share one core:
-//   NetWatch           the background app: monitor, history, menu bar and questions, plain AppKit
-//   NetWatchDashboard  the SwiftUI window, a process of its own that ends when it closes
-//   NetWatchHelper     the root helper that allows or blocks connections
-//   NetWatchCore       rules, storage, GeoIP, packets and parsing, with no UI, covered by unit tests
-//   NetWatchSystem     C wrappers for macOS calls that Swift cannot import
+//   NetWatch        the SwiftUI app with the dashboard, which ends when its window closes
+//   NetWatchAgent   the background part: monitor, history, menu bar and questions, plain AppKit
+//   NetWatchHelper  the root helper that allows or blocks connections
+//   NetWatchCore    rules, storage, GeoIP, packets and parsing, with no UI, covered by unit tests
+//   NetWatchSystem  C wrappers for macOS calls that Swift cannot import
 // scripts/build.sh assembles and signs the .app bundle from these binaries.
 let package = Package(
     name: "NetWatch",
     platforms: [.macOS(.v26)],
     products: [
         .executable(name: "NetWatch", targets: ["NetWatch"]),
-        .executable(name: "NetWatchDashboard", targets: ["NetWatchDashboard"]),
+        .executable(name: "NetWatchAgent", targets: ["NetWatchAgent"]),
         .executable(name: "NetWatchHelper", targets: ["NetWatchHelper"]),
     ],
     targets: [
@@ -25,7 +25,7 @@ let package = Package(
             swiftSettings: [.defaultIsolation(MainActor.self)]
         ),
         .executableTarget(
-            name: "NetWatchDashboard",
+            name: "NetWatchAgent",
             dependencies: ["NetWatchCore"],
             swiftSettings: [.defaultIsolation(MainActor.self)]
         ),

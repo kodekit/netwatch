@@ -29,7 +29,7 @@ actor SampleAgent: AgentClient {
 
     private func loaded() async throws -> (Store, ActivityPipeline) {
         if let store, let pipeline { return (store, pipeline) }
-        let store = try Store(url: nil), locator = GeoLocator.bundled(in: AppBundle.resources, cityDatabase: nil)
+        let store = try Store(url: nil), locator = GeoLocator.bundled(in: Bundle.main.resourceURL, cityDatabase: nil)
         let pipeline = ActivityPipeline(store: store, locator: locator)
         (self.store, self.pipeline) = (store, pipeline)
         try await pipeline.ingest(reports: SampleData.load(into: store, locator: locator), isBaseline: true)

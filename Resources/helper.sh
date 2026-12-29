@@ -27,8 +27,8 @@ case "${1:-}" in
 install)
   APP=$2
   codesign --verify --strict "$APP"
-  # Only this exact copy of the app may control the helper.
-  REQUIREMENT=$(codesign -d -r- "$APP" 2>/dev/null | sed -n 's/^#* *designated => //p')
+  # Only this exact copy of the background app may control the helper.
+  REQUIREMENT=$(codesign -d -r- "$APP/Contents/Helpers/NetWatch Agent.app" 2>/dev/null | sed -n 's/^#* *designated => //p')
   [ -n "$REQUIREMENT" ] || { echo "Could not read the app's signature" >&2; exit 1; }
   stop
   mkdir -p /Library/PrivilegedHelperTools "$DATA"

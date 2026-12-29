@@ -3,7 +3,7 @@ import NetWatchCore
 import SwiftUI
 
 @main
-struct DashboardApp: App {
+struct NetWatchApp: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
 
     var body: some Scene {
@@ -33,11 +33,18 @@ struct DashboardApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let model = DashboardModel()
 
-    /// The agent has no Dock icon, and a program it starts would inherit that.
-    func applicationWillFinishLaunching(_ notification: Notification) { NSApp.setActivationPolicy(.regular) }
-
     func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApp.activate()
+        // At login only the agent is wanted.
+        let event = NSAppleEventManager.shared().currentAppleEvent
+        if event?.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue == OSType(keyAELaunchedAsLogInItem) {
+            SocketAgent().start()
+            return NSApp.terminate(nil)
+        }
+        // Up to version 0.2 the app did the agent's work itself, and may still be running.
+        if !model.isSample {
+            NSRunningApplication.runningApplications(withBundleIdentifier: Identifiers.app)
+                .filter { $0 != .current }.forEach { $0.terminate() }
+        }
         model.start()
     }
 

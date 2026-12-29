@@ -8,18 +8,16 @@ OUT=screenshots; mkdir -p $OUT
 DOMAIN=io.github.kodekit.netwatch
 DB="$HOME/Library/Application Support/NetWatch/netwatch.sqlite"
 
-DASHBOARD="dist/NetWatch.app/Contents/Helpers/NetWatch Dashboard.app"
-
-# Opens NetWatch the way a user does, which opens the dashboard. PID is the dashboard, AGENT the background app.
+# Opens NetWatch the way a user does, which also starts the agent.
 launch() { # page
   open dist/NetWatch.app --args -page "$1" -ApplePersistenceIgnoreState YES
-  for _ in {1..40}; do AGENT=$(pgrep -x NetWatch) && PID=$(pgrep -x NetWatchDashboard) && return; sleep 0.5; done
+  for _ in {1..40}; do PID=$(pgrep -x NetWatch) && AGENT=$(pgrep -x NetWatchAgent) && return; sleep 0.5; done
   echo "NetWatch did not start" >&2; ps -ax | grep -i '[n]etwatch'; exit 1
 }
-# Sample data needs only the dashboard.
+# Sample data needs no agent.
 sample_view() { # page
-  open -n "$DASHBOARD" --args -page "$1" -ApplePersistenceIgnoreState YES -SampleData YES
-  for _ in {1..40}; do PID=$(pgrep -x NetWatchDashboard) && return; sleep 0.5; done
+  open -n dist/NetWatch.app --args -page "$1" -ApplePersistenceIgnoreState YES -SampleData YES
+  for _ in {1..40}; do PID=$(pgrep -x NetWatch) && return; sleep 0.5; done
   echo "The dashboard did not start" >&2; exit 1
 }
 check() { # description, then a command that must succeed
@@ -32,8 +30,8 @@ capture() { # name  seconds to wait
   screencapture -x "$OUT/$1.png"
 }
 quit() {
-  pkill -x NetWatchDashboard || true; pkill -x NetWatch || true
-  while pgrep -x 'NetWatch|NetWatchDashboard' >/dev/null; do sleep 0.2; done
+  pkill -x NetWatch || true; pkill -x NetWatchAgent || true
+  while pgrep -x 'NetWatch|NetWatchAgent' >/dev/null; do sleep 0.2; done
 }
 
 # First run shows the setup sheet.
@@ -61,15 +59,15 @@ seconds() { ps -o time= -p "$1" | awk -F: '{print $1 * 60 + $2}'; }
 cpu "$PID" "dashboard, map visible"
 osascript -e 'tell application "System Events" to keystroke "w" using command down' || true
 sleep 5
-check "closing the window ends the dashboard" test -z "$(pgrep -x NetWatchDashboard)"
-check "the background app keeps running" kill -0 "$AGENT"
+check "closing the window ends the dashboard" test -z "$(pgrep -x NetWatch)"
+check "the agent keeps running" kill -0 "$AGENT"
 scripts/memory.sh "dashboard closed" | tee -a $OUT/resources.txt
-cpu "$AGENT" "background app, dashboard closed"
+cpu "$AGENT" "agent, dashboard closed"
 BEFORE=$(sqlite3 "$DB" 'SELECT COALESCE(SUM(bytes_in), 0) FROM traffic'); sleep 12
 check "traffic is recorded while the dashboard is closed" test "$(sqlite3 "$DB" 'SELECT COALESCE(SUM(bytes_in), 0) FROM traffic')" -gt "$BEFORE"
 open dist/NetWatch.app; sleep 6
-check "opening NetWatch again shows the dashboard" pgrep -xq NetWatchDashboard
-check "there is one background app" test "$(pgrep -x NetWatch)" = "$AGENT"
+check "opening NetWatch again shows the dashboard" pgrep -xq NetWatch
+check "there is one agent" test "$(pgrep -x NetWatchAgent)" = "$AGENT"
 quit
 launch Connections; capture 2-live-connections 12
 # The rule switch: a click saves a rule, a second click removes it.
@@ -78,7 +76,9 @@ rules() { sqlite3 "$DB" "SELECT COUNT(*) FROM rules"; }
 for wanted in 1 0; do
   click 286 147 || true; sleep 2 # the switch of the first app
   if (( $(rules) == wanted )); then echo "PASS: rule switch leaves $wanted rule(s)"
-  else echo "error: rule switch left $(rules) rules, wanted $wanted" >&2; FAILED=1; fi
+  else echo "error: rule switch left $(rules) rules, wanted $wanted" >&2; FAILED=1
+    sample "$PID" 2 -file $OUT/sample.txt >/dev/null 2>&1; grep -m1 -A60 main-thread $OUT/sample.txt | cut -c1-180 || true
+  fi
   if (( wanted )); then capture 2-rule-switch 0; fi
 done
 # From monitoring only to the firewall: the mode menu, then Turn On, which must ask for the password.

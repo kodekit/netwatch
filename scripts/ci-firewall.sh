@@ -28,7 +28,7 @@ rule() { # app key or "", action, destination JSON
   sqlite3 "$DB" "INSERT INTO rules VALUES ('$id', CAST('{\"id\":\"$id\",$app\"destination\":$destination,\"action\":\"$2\",\"lifetime\":\"always\",\"isEnabled\":true,\"createdAt\":0}' AS BLOB))"
 }
 start() { open $APP --args -page "$1" -ApplePersistenceIgnoreState YES; sleep "$2"; }
-quit() { pkill -x NetWatchDashboard; pkill -x NetWatch; while pgrep -qx "NetWatch|NetWatchDashboard"; do sleep 0.2; done; }
+quit() { pkill -x NetWatch; pkill -x NetWatchAgent; while pgrep -qx "NetWatch|NetWatchAgent"; do sleep 0.2; done; }
 answer() { # Allow or Block, in the question panel
   limit 15 osascript -l JavaScript scripts/click.js 3 $([[ $1 == Allow ]] && echo -47 || echo -113) -29
 }

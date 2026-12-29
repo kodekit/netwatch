@@ -12,8 +12,6 @@
 	<key>CFBundleVersion</key><string>@BUILD@</string>
 	<key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
 	<key>LSMinimumSystemVersion</key><string>26.0</string>
-	<!-- The background app has a menu bar item but no Dock icon. The dashboard has its own Info.plist. -->
-	<key>LSUIElement</key><true/>
 	<key>NSPrincipalClass</key><string>NSApplication</string>
 </dict>
 </plist>

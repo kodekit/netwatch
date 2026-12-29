@@ -1,6 +1,5 @@
 import AppKit
 import NetWatchCore
-import ServiceManagement
 import os
 
 /// The part of NetWatch that always runs: records traffic, keeps the rules, talks to the firewall helper
@@ -30,7 +29,7 @@ final class Agent {
     private var maintenanceTask: Task<Void, Never>?
     /// When the dashboard last asked for activity. It only does while its window is on screen.
     private var lastObserved = Date.distantPast
-    private static let log = Logger(subsystem: Identifiers.app, category: "agent")
+    private static let log = Logger(subsystem: Identifiers.agent, category: "agent")
     private static let folder = URL.applicationSupportDirectory.appending(path: "NetWatch")
     static let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
 
@@ -41,7 +40,7 @@ final class Agent {
             problem = "History cannot be saved: \(error)"
             do { store = try Store(url: nil) } catch { fatalError("SQLite is unavailable: \(error)") }
         }
-        locator = GeoLocator.bundled(in: Bundle.main.resourceURL, cityDatabase: preferences.cityDatabase)
+        locator = GeoLocator.bundled(in: AppBundle.resources, cityDatabase: preferences.cityDatabase)
         pipeline = ActivityPipeline(store: store, locator: locator)
     }
 
@@ -93,7 +92,7 @@ final class Agent {
     }
 
     func quit() {
-        Dashboard.close()
+        AppBundle.close()
         NSApp.terminate(nil)
     }
 
@@ -155,8 +154,6 @@ final class Agent {
             case .saveRule(let rule): save(rule)
             case .deleteRule(let id): delete(id)
             case .removeHelper: Task { await firewall.remove() }
-            case .setOpensAtLogin(let opens):
-                if opens { try SMAppService.mainApp.register() } else { try await SMAppService.mainApp.unregister() }
             case .clearHistory:
                 try await store.clearHistory()
                 await pipeline.reset()
@@ -169,8 +166,7 @@ final class Agent {
             problem = "\(error)"
         }
         let reply = AgentReply(build: Self.build, preferences: preferences, rules: rules, firewall: firewall.state,
-                               opensAtLogin: SMAppService.mainApp.status == .enabled, problem: problem, rates: rates,
-                               activity: activity, events: events)
+                               problem: problem, rates: rates, activity: activity, events: events)
         return await Self.encode(reply)
     }
 
@@ -204,7 +200,7 @@ final class Agent {
         if policy != old.policy(rules: rules) { sendPolicy() }
         if new.retentionDays != old.retentionDays { Task { await prune() } }
         if new.cityDatabase != old.cityDatabase {
-            locator = GeoLocator.bundled(in: Bundle.main.resourceURL, cityDatabase: new.cityDatabase)
+            locator = GeoLocator.bundled(in: AppBundle.resources, cityDatabase: new.cityDatabase)
             pipeline = ActivityPipeline(store: store, locator: locator)
             Task { await pipeline.setPolicy(policy) }
             startMonitor()

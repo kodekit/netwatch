@@ -13,7 +13,6 @@ public enum AgentRequest: Codable, Sendable {
     case saveRule(Rule)
     case deleteRule(Rule.ID)
     case removeHelper
-    case setOpensAtLogin(Bool)
     case clearHistory
     case events(seconds: TimeInterval)
     case dismissProblem
@@ -27,7 +26,6 @@ public struct AgentReply: Codable, Sendable {
     public var preferences: Preferences
     public var rules: [Rule]
     public var firewall: FirewallState
-    public var opensAtLogin: Bool
     public var problem: String?
     /// Bytes per second by app key.
     public var rates: [String: Rate]
@@ -36,13 +34,12 @@ public struct AgentReply: Codable, Sendable {
     /// Only for `events`.
     public var events: [Connection]?
 
-    public init(build: String, preferences: Preferences, rules: [Rule], firewall: FirewallState, opensAtLogin: Bool,
+    public init(build: String, preferences: Preferences, rules: [Rule], firewall: FirewallState,
                 problem: String? = nil, rates: [String: Rate] = [:], activity: ActivitySnapshot? = nil, events: [Connection]? = nil) {
         self.build = build
         self.preferences = preferences
         self.rules = rules
         self.firewall = firewall
-        self.opensAtLogin = opensAtLogin
         self.problem = problem
         self.rates = rates
         self.activity = activity

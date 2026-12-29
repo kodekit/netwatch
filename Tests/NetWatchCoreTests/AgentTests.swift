@@ -42,7 +42,7 @@ import Testing
         var summary = TrafficSummary()
         summary.decisions = [.blocked: 4]
         let reply = AgentReply(build: "7", preferences: Preferences(), rules: [rule], firewall: .failed("No password"),
-                               opensAtLogin: true, rates: ["a": Rate(bytesIn: 1.5)], activity: ActivitySnapshot(summary: summary))
+                               rates: ["a": Rate(bytesIn: 1.5)], activity: ActivitySnapshot(summary: summary))
         let decoded = try JSONDecoder().decode(AgentReply.self, from: JSONEncoder().encode(reply))
         #expect(decoded.rules == [rule])
         #expect(decoded.firewall == .failed("No password"))

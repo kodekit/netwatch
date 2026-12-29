@@ -1,7 +1,7 @@
 # Architecture
 
 ```
-                    NetWatch (always running)                              NetWatchDashboard (only while its window is open)
+                    NetWatchAgent (always running)                              NetWatch (only while its window is open)
 nettop ──► NettopParser ──► ActivityPipeline ──► Store (SQLite) ──► Agent ◄── socket ──► DashboardModel ──► SwiftUI + map
                                    ▲                                  │
                                    │ decisions, questions    policy, answers
@@ -16,16 +16,16 @@ app ◄═══════════ everything after the first packet, unto
 | `NetWatchCore` | Rules, packets, DNS and database parsing, GeoIP, activity, storage, messages between the programs. No UI. Unit tested. |
 | `NetWatchSystem` | C wrappers for macOS calls Swift cannot import: utun, raw sockets, libproc, BPF. |
 | `NetWatchHelper` | Root helper. Decides about each new connection, holds it for "Ask", reports to the agent. |
-| `NetWatch` | The background app: monitor, history, rules, settings, menu bar item and questions. `Agent` ties them together. |
-| `NetWatchDashboard` | The window. Asks the agent for its state every two seconds while visible and sends it the user's changes. |
+| `NetWatchAgent` | The part that always runs: monitor, history, rules, settings, menu bar item and questions. `Agent` ties them together. |
+| `NetWatch` | The app with the dashboard window. Starts the agent, asks the agent for its state every two seconds while visible and sends it the user's changes. |
 
 ## Memory
 
-SwiftUI and WebKit keep most of their memory after a window closes, and WebKit's map processes stay with it. The only complete way to give it back is to end the process. So the part that runs all day uses plain AppKit without either, and the dashboard is a program of its own, inside the app bundle at `Contents/Helpers`, that ends when its window closes.
+SwiftUI and WebKit keep most of their memory after a window closes, and WebKit's map processes stay with it. The only complete way to give it back is to end the process. So the part that runs all day is a program of its own, inside the app at `Contents/Helpers`, that uses plain AppKit without either. The app itself ends when its window closes.
 
-The agent starts the dashboard as a child process, not through Launch Services: Gatekeeper would otherwise ask for approval of an unnotarized dashboard separately.
+The app starts the agent as a child process, which outlives it. Launch Services would have Gatekeeper ask about the unnotarized agent separately, after the user has already approved the app. For the same reason the window belongs to the app and not to the agent: only Launch Services can bring a window to the front.
 
-They talk over a Unix socket in the user's Library folder, which only that user can open (`MessageSocket`, `AgentRequest`, `AgentReply`). XPC would need a launchd service, and with it an installation step even for monitoring only. An agent from another version is replaced when a new one starts.
+They talk over a Unix socket in the user's Library folder, which only that user can open (`MessageSocket`, `AgentRequest`, `AgentReply`). XPC would need a launchd service, and with it an installation step even for monitoring only. An agent from another version is replaced when the app starts.
 
 `scripts/memory.sh` prints the footprint of every process involved. The CI log has the numbers for each build.
 
