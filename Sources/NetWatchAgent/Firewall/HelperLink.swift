@@ -25,8 +25,9 @@ final class HelperLink {
         self.connection = connection
 
         let isAccepted = await withCheckedContinuation { continuation in
-            // XPC calls exactly one of the two handlers.
-            let service = connection.remoteObjectProxyWithErrorHandler { _ in continuation.resume(returning: false) } as? any HelperService
+            // XPC calls exactly one of the two handlers, on its own queue. Without @Sendable the closure would belong
+            // to the main actor, and Swift ends the process when such a closure runs elsewhere.
+            let service = connection.remoteObjectProxyWithErrorHandler { @Sendable _ in continuation.resume(returning: false) } as? any HelperService
             service?.attach(data) { continuation.resume(returning: $0) }
         }
         guard isAccepted, self.connection === connection else {
@@ -59,7 +60,7 @@ final class HelperLink {
     }
 
     private var service: (any HelperService)? {
-        connection?.remoteObjectProxyWithErrorHandler { _ in } as? any HelperService
+        connection?.remoteObjectProxyWithErrorHandler { @Sendable _ in } as? any HelperService
     }
 
     private func lost() {
