@@ -8,13 +8,21 @@ struct MapPage: View {
     @Environment(AppModel.self) private var model
     @State private var fitRequest = 0
     @State private var isOffline = false
+    @State private var isDrawable = true
 
     var body: some View {
         @Bindable var model = model
         let content = MapContent(model: model)
         MapView(content: content, styles: styles, fitRequest: fitRequest,
-                onSelect: { model.selection = $0.map(Selection.place) }, onOffline: { isOffline = true })
+                onSelect: { model.selection = $0.map(Selection.place) }, onOffline: { isOffline = true },
+                onDrawable: { isDrawable = $0 })
             .ignoresSafeArea(edges: .bottom)
+            .overlay {
+                if !isDrawable {
+                    ContentUnavailableView("Map cannot be drawn", systemImage: "map",
+                                           description: Text("Graphics acceleration is not available. Connections and Rules still work."))
+                }
+            }
             .overlay(alignment: .top) {
                 HStack {
                     Picker("Show on map", selection: $model.mapFilter) {
@@ -137,6 +145,7 @@ private struct MapView: NSViewRepresentable {
     let fitRequest: Int
     let onSelect: (String?) -> Void
     let onOffline: () -> Void
+    let onDrawable: (Bool) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -159,6 +168,7 @@ private struct MapView: NSViewRepresentable {
     func updateNSView(_ view: WKWebView, context: Context) {
         context.coordinator.onSelect = onSelect
         context.coordinator.onOffline = onOffline
+        context.coordinator.onDrawable = onDrawable
         context.coordinator.update(content: content, styles: styles, fitRequest: fitRequest)
     }
 
@@ -171,6 +181,7 @@ private struct MapView: NSViewRepresentable {
         weak var webView: WKWebView?
         var onSelect: (String?) -> Void = { _ in }
         var onOffline: () -> Void = {}
+        var onDrawable: (Bool) -> Void = { _ in }
         private var isLoaded = false
         private var latest: (content: MapContent, styles: MapStyles, fit: Int)?
         private var sent: (content: MapContent, styles: MapStyles, fit: Int)?
@@ -220,6 +231,7 @@ private struct MapView: NSViewRepresentable {
             switch type {
             case "select": onSelect(message["value"] as? String)
             case "offline": onOffline()
+            case "drawable": onDrawable(message["value"] as? Bool ?? true)
             case "problem": Self.log.error("Map: \(message["value"] as? String ?? "", privacy: .public)")
             default: break
             }

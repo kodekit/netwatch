@@ -190,8 +190,16 @@
         canvasContextAttributes: { powerPreference: "low-power" },
       });
       // macOS can reset graphics, for example when switching processors. MapLibre restores the map itself.
-      map.on("webglcontextlost", () => report("problem", "Graphics context lost"));
-      map.on("webglcontextrestored", () => report("problem", "Graphics context restored"));
+      // If that takes too long there is no working graphics processor, and the app says so.
+      let giveUp;
+      map.on("webglcontextlost", () => {
+        report("problem", "Graphics context lost");
+        giveUp = setTimeout(() => report("drawable", false), 5000);
+      });
+      map.on("webglcontextrestored", () => {
+        clearTimeout(giveUp);
+        report("drawable", true);
+      });
       map.touchZoomRotate.disableRotation();
       map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom-right");
       map.addControl(new maplibregl.AttributionControl({ compact: false }), "bottom-left");
