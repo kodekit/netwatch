@@ -87,7 +87,8 @@ actor ActivityPipeline {
             let open = Set(tracker.connections.values.lazy.filter(\.isOpen).map(\.id))
             decisions = decisions.filter { open.contains($0.key) }
         }
-        let ids = reports.map(\.id)
+        let identified = tracker.identify(Dictionary(reports.map { ($0.pid, $0.app) }) { $1 })
+        let ids = reports.map(\.id) + identified
         let previous = tracker.connections
         let important = reports.filter { !$0.isOpen || previous[$0.id]?.decision != $0.decision }.map(\.id)
         try await save(changed: ids, important: important, deltas: tracker.apply(reports, isBaseline: isBaseline), at: .now)

@@ -70,6 +70,13 @@ public struct ConnectionTracker: Sendable {
         return closed
     }
 
+    /// Names connections that were recorded before their process could be identified. Returns their ids.
+    public mutating func identify(_ apps: [Int32: AppIdentity]) -> [String] {
+        let found = connections.values.filter { $0.app.path.isEmpty && apps[$0.pid].map { !$0.path.isEmpty } == true }.map(\.id)
+        for id in found { if let pid = connections[id]?.pid, let app = apps[pid] { connections[id]?.app = app } }
+        return found
+    }
+
     public mutating func setHost(_ host: String, for address: IPAddress) {
         for (id, connection) in connections where connection.remoteAddress == address && connection.remoteHost == nil {
             connections[id]?.remoteHost = host

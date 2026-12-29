@@ -57,6 +57,15 @@ import Testing
         _ = tracker.apply([connection("c", bytesIn: 1)])
         #expect(Set(tracker.connections.keys) == ["b", "c"])
     }
+
+    @Test func namesConnectionsAfterTheirProcessEnded() {
+        var tracker = ConnectionTracker()
+        _ = tracker.apply([connection("a", bytesIn: 1)])
+        let app = AppIdentity(key: "path:/bin/a", name: "a", path: "/bin/a")
+        #expect(tracker.identify([2: app]).isEmpty && tracker.identify([1: .unknown]).isEmpty)
+        #expect(tracker.identify([1: app]) == ["a"] && tracker.connections["a"]?.app == app)
+        #expect(tracker.identify([1: app]).isEmpty)
+    }
 }
 
 @Suite struct StoreTests {
