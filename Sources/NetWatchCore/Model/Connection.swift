@@ -21,6 +21,9 @@ public struct AppIdentity: Codable, Hashable, Sendable {
         self.isSystemService = isSystemService
     }
 
+    /// The macOS kernel, or a process that ended before it could be identified.
+    public static let unknown = AppIdentity(key: "unknown", name: "Unidentified program", path: "")
+
     public var isAppleSigned: Bool { key.hasPrefix("apple/") }
 }
 
@@ -41,8 +44,9 @@ public enum Decision: String, Codable, Sendable, CaseIterable {
     case unconfirmed
 }
 
-/// One network flow, as reported by the monitor or by the filter extension.
+/// One network flow, as reported by the monitor or by the firewall helper.
 public struct Connection: Identifiable, Codable, Hashable, Sendable {
+    /// From `Connection.id(pid:…)`, so that the monitor and the helper agree on which connection they mean.
     public var id: String
     public var app: AppIdentity
     public var pid: Int32
@@ -82,6 +86,10 @@ public struct Connection: Identifiable, Codable, Hashable, Sendable {
         self.bytesIn = bytesIn
         self.bytesOut = bytesOut
         self.isOpen = isOpen
+    }
+
+    public static func id(pid: Int32, transport: TransportProtocol, localPort: UInt16, remote: IPAddress, remotePort: UInt16) -> String {
+        "\(pid)/\(transport.rawValue)/\(localPort)/\(remote)/\(remotePort)"
     }
 
     /// Host name when known, otherwise the address.

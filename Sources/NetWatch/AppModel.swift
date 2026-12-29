@@ -74,7 +74,7 @@ final class AppModel {
     private(set) var summary = TrafficSummary()
     private(set) var rows: [AppRow] = []
     private(set) var totalRate = Rate()
-    /// Flows held by the filter until the user answers.
+    /// Connections held by the helper until the user answers.
     private(set) var questions: [Connection] = [] {
         didSet { onQuestionsChanged?() }
     }
@@ -99,7 +99,7 @@ final class AppModel {
     @ObservationIgnored private var monitorTask: Task<Void, Never>?
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
     @ObservationIgnored private var maintenanceTask: Task<Void, Never>?
-    private static let log = Logger(subsystem: FilterIdentifiers.app, category: "model")
+    private static let log = Logger(subsystem: Identifiers.app, category: "model")
     private static let bars = 30
     static let dashboardID = "dashboard"
 
@@ -158,15 +158,15 @@ final class AppModel {
             }
         guard !isSample else { return }
 
-        firewall.link?.onReport = { [weak self] reports in
+        firewall.link.onReport = { [weak self] reports in
             guard let self else { return }
             Task { await self.attempt { try await self.pipeline.ingest(reports: reports) }; self.settleQuestions(reports) }
         }
-        firewall.link?.onAsk = { [weak self] in self?.questions.append($0) }
-        firewall.link?.onDisconnect = { [weak self] in self?.reconnect() }
-        firewall.onChange = { [weak self] in self?.chooseSource() }
-        await firewall.refresh()
-        chooseSource()
+        firewall.link.onAsk = { [weak self] in self?.questions.append($0) }
+        firewall.policy = { [weak self] in self?.policy ?? FirewallPolicy() }
+        firewall.onChange = { [weak self] in self?.firewallChanged() }
+        startMonitor()
+        await firewall.connect()
 
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main) { [weak self] note in
@@ -186,42 +186,31 @@ final class AppModel {
         monitorTask?.cancel()
         refreshTask?.cancel()
         maintenanceTask?.cancel()
-        firewall.link?.disconnect()
+        firewall.link.disconnect()
     }
 
-    /// The filter reports real decisions, so it replaces the monitor whenever it is running.
-    private func chooseSource() {
-        monitorTask?.cancel()
-        monitorTask = nil
-        Task {
-            await pipeline.reset()
-            if firewall.isRunning {
-                firewall.link?.connect(policy: policy)
-            } else {
-                firewall.link?.disconnect()
-                questions.removeAll()
-                startMonitor()
-            }
-        }
+    private func firewallChanged() {
+        if !firewall.isConnected { questions.removeAll() }
+        let isConnected = firewall.isConnected
+        Task { await pipeline.setFirewall(isConnected: isConnected) }
     }
 
+    /// Installs the helper and starts enforcing rules.
+    func turnOnFirewall() {
+        preferences.mode = .firewall
+        preferences.isPaused = false
+        Task { await firewall.install() }
+    }
+
+    /// Traffic volumes always come from the monitor; the helper adds the decisions.
     private func startMonitor() {
-        guard monitorTask == nil else { return }
+        monitorTask?.cancel()
         monitorTask = Task { [weak self, pipeline] in
             while !Task.isCancelled {
                 await self?.attempt { try await pipeline.ingest(samples: NettopSource.sample()) }
                 // Totals are cumulative, so sampling less often while hidden loses no traffic of open connections.
                 try? await Task.sleep(for: .seconds(self?.isDashboardVisible == true ? 2 : 5))
             }
-        }
-    }
-
-    private func reconnect() {
-        questions.removeAll()
-        Task {
-            try? await Task.sleep(for: .seconds(2))
-            await firewall.refresh()
-            if firewall.isRunning { firewall.link?.connect(policy: policy) }
         }
     }
 
@@ -380,7 +369,7 @@ final class AppModel {
 
     private func sendPolicy() {
         let policy = policy
-        firewall.link?.send(policy)
+        firewall.link.send(policy)
         Task { await pipeline.setPolicy(policy) }
     }
 
@@ -409,10 +398,10 @@ final class AppModel {
         case .untilQuit: setAppRule(question.app, action: action, lifetime: .untilQuit)
         case .always: setAppRule(question.app, action: action)
         }
-        for flow in same { firewall.link?.resolve(flow.id, allow: action == .allow) }
+        for flow in same { firewall.link.resolve(flow.id, allow: action == .allow) }
     }
 
-    /// Drops questions the filter has already settled, for example after the hold time ran out.
+    /// Drops questions the helper has already settled, for example after the hold time ran out.
     private func settleQuestions(_ reports: [Connection]) {
         let settled = Set(reports.filter { $0.decision != .unconfirmed }.map(\.id))
         if questions.contains(where: { settled.contains($0.id) }) { questions.removeAll { settled.contains($0.id) } }
@@ -430,7 +419,9 @@ final class AppModel {
             self.locator = locator
             pipeline = ActivityPipeline(store: store, locator: locator)
             Task { await pipeline.setPolicy(policy) }
-            chooseSource()
+            startMonitor()
+            // The helper sends its decisions again to a new pipeline.
+            Task { await firewall.connect() }
         }
     }
 

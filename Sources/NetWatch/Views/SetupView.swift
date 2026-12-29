@@ -4,10 +4,9 @@ import SwiftUI
 /// First run: says what NetWatch does and lets the user pick a mode.
 struct SetupView: View {
     @Environment(AppModel.self) private var model
-    @State private var mode = FirewallPolicy.Mode.monitor
+    @State private var mode = FirewallPolicy.Mode.firewall
 
     var body: some View {
-        let canBlock = model.firewall.link != nil
         VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Welcome to NetWatch").font(.title2.weight(.semibold))
@@ -20,18 +19,15 @@ struct SetupView: View {
             }
             .pickerStyle(.radioGroup)
             .labelsHidden()
-            .disabled(!canBlock)
-            Text(canBlock
-                 ? "macOS will ask you to allow a system extension and then network filtering. You can pause or remove it at any time in Settings."
-                 : "This build has no firewall extension, so it monitors only. See README.md for how to build one that can block.")
+            Text(mode == .firewall
+                 ? "Your Mac's password is needed once, to install a small helper that checks new connections. You can pause or remove it at any time."
+                 : "Nothing is installed. You can turn on the firewall later.")
                 .font(.callout).foregroundStyle(.secondary)
             HStack {
                 Spacer()
-                if canBlock { Button("Not Now") { finish(install: false) } }
-                Button(canBlock ? "Turn On" : "Start Monitoring") { finish(install: canBlock) }.keyboardShortcut(.defaultAction)
+                Button(mode == .firewall ? "Turn On Firewall" : "Start Monitoring", action: finish).keyboardShortcut(.defaultAction)
             }
         }
-        .onAppear { mode = model.preferences.mode }
         .fixedSize(horizontal: false, vertical: true)
         .padding(24)
         .frame(width: 460)
@@ -45,9 +41,9 @@ struct SetupView: View {
         .padding(.vertical, 2)
     }
 
-    private func finish(install: Bool) {
+    private func finish() {
         model.preferences.mode = mode
         model.preferences.hasCompletedSetup = true
-        if install { model.firewall.install() }
+        if mode == .firewall { model.turnOnFirewall() }
     }
 }

@@ -13,7 +13,7 @@ nonisolated struct ActivitySnapshot: Sendable {
     var summary = TrafficSummary()
 }
 
-/// Takes reports from the monitor or the filter, keeps the live list, and writes history to the store.
+/// Takes samples from the monitor and decisions from the firewall helper, keeps the live list, and writes history to the store.
 actor ActivityPipeline {
     private let store: Store
     private let locator: GeoLocator?
@@ -21,6 +21,11 @@ actor ActivityPipeline {
     private var tracker = ConnectionTracker()
     private var engine = RuleEngine(policy: FirewallPolicy())
     private var hasBaseline = false
+    private var isFirewallConnected = false
+    /// What the helper decided, by connection id. The monitor cannot know this.
+    private var decisions: [String: Connection] = [:]
+    /// Connections waiting for the user, which may have no traffic for the monitor to see.
+    private var held: Set<String> = []
 
     /// Active connections waiting to have their totals written to the log.
     private var unsaved: [String: Connection] = [:]
@@ -38,6 +43,11 @@ actor ActivityPipeline {
 
     func setPolicy(_ policy: FirewallPolicy) {
         engine = RuleEngine(policy: policy)
+    }
+
+    func setFirewall(isConnected: Bool) {
+        isFirewallConnected = isConnected
+        if !isConnected { decisions.removeAll(); held.removeAll() }
     }
 
     /// A complete list of current sockets from the monitor. Anything missing has closed.
@@ -61,14 +71,22 @@ actor ActivityPipeline {
         let known = Set(tracker.connections.keys)
         let deltas = tracker.apply(Array(unique.values), isBaseline: !hasBaseline)
         hasBaseline = true
-        let closed = tracker.closeAll(except: Set(unique.keys), at: now)
+        let closed = tracker.closeAll(except: held.union(unique.keys), at: now)
         try await save(changed: unique.keys, important: unique.keys.filter { !known.contains($0) } + closed.map(\.id),
                        deltas: deltas, at: now)
     }
 
-    /// New, changed and closed flows from the filter.
+    /// Decisions from the firewall helper.
     /// `isBaseline` lists connections whose traffic is already in the history.
     func ingest(reports: [Connection], isBaseline: Bool = false) async throws {
+        for report in reports {
+            decisions[report.id] = report
+            if report.decision == .unconfirmed { held.insert(report.id) } else { held.remove(report.id) }
+        }
+        if decisions.count > 4_000 {
+            let open = Set(tracker.connections.values.lazy.filter(\.isOpen).map(\.id))
+            decisions = decisions.filter { open.contains($0.key) }
+        }
         let ids = reports.map(\.id)
         let previous = tracker.connections
         let important = reports.filter { !$0.isOpen || previous[$0.id]?.decision != $0.decision }.map(\.id)
@@ -79,7 +97,7 @@ actor ActivityPipeline {
         tracker.setHost(host, for: address)
     }
 
-    /// Forgets live state, for switching between the monitor and the filter or clearing history.
+    /// Forgets live state, for clearing history.
     func reset() {
         tracker.removeAll()
         unsaved.removeAll()
@@ -102,8 +120,18 @@ actor ActivityPipeline {
                                 summary: try await store.summary(since: start, bars: bars))
     }
 
-    /// Without the filter nothing was decided, so only say what the rules would do.
+    /// Adds the helper's decision. Without one nothing was decided, so only say what the rules would do.
     private func explain(_ connection: inout Connection) {
+        if let decision = decisions[connection.id] {
+            connection.decision = decision.decision
+            connection.reason = decision.reason
+            connection.remoteHost = decision.remoteHost
+            return
+        }
+        if isFirewallConnected && engine.policy.isEnforced {
+            connection.reason = "Open since before the firewall started"
+            return
+        }
         switch engine.winningRule(for: connection.flow) {
         case let rule? where rule.action == .allow:
             connection.decision = .allowed

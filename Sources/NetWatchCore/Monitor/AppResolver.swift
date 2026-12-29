@@ -30,19 +30,15 @@ public final class AppResolver: @unchecked Sendable {
         return identity
     }
 
-    /// Identity for a flow in the filter. The running process itself is validated, so its key can be trusted.
-    public func identity(auditToken: Data) -> (app: AppIdentity, pid: Int32) {
-        guard auditToken.count == MemoryLayout<audit_token_t>.size else {
-            return (AppIdentity(key: "unknown", name: "Unknown process", path: ""), 0)
+    /// Identity for a process the firewall decides about. The running process itself is validated, so its key can be trusted.
+    public func validatedIdentity(pid: Int32) -> AppIdentity {
+        guard pid > 0, let path = Self.executablePath(pid: pid) else { return .unknown }
+        // Process ids are reused, so the start time is part of the key.
+        var info = proc_bsdinfo()
+        proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, Int32(MemoryLayout<proc_bsdinfo>.size))
+        return cached(CacheKey(pid: pid, path: "\(info.pbi_start_tvsec).\(info.pbi_start_tvusec):\(path)")) {
+            Self.identity(path: path, signature: Self.signature(pid: pid))
         }
-        // audit_token_t is eight 32-bit words; word 5 is the process id (audit_token_to_pid(3)).
-        let words = auditToken.withUnsafeBytes { Array($0.bindMemory(to: UInt32.self)) }
-        let pid = Int32(bitPattern: words[5])
-        let path = Self.executablePath(pid: pid) ?? ""
-        let app = cached(CacheKey(pid: pid, path: "\(words[7]):\(path)")) {
-            Self.identity(path: path, signature: Self.signature(auditToken: auditToken))
-        }
-        return (app, pid)
     }
 
     private func cached(_ key: CacheKey, make: () -> AppIdentity) -> AppIdentity {
@@ -116,9 +112,9 @@ public final class AppResolver: @unchecked Sendable {
         return signature(of: code, isApple: isApple)
     }
 
-    private static func signature(auditToken: Data) -> Signature? {
+    private static func signature(pid: Int32) -> Signature? {
         var process: SecCode?
-        let attributes = [kSecGuestAttributeAudit: auditToken] as CFDictionary
+        let attributes = [kSecGuestAttributePid: pid] as CFDictionary
         guard SecCodeCopyGuestWithAttributes(nil, attributes, [], &process) == errSecSuccess, let process,
               SecCodeCheckValidity(process, [], nil) == errSecSuccess else { return nil }
         var code: SecStaticCode?

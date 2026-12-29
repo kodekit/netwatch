@@ -178,7 +178,7 @@ private struct MapView: NSViewRepresentable {
     }
 
     final class Coordinator: NSObject, WKNavigationDelegate {
-        private static let log = Logger(subsystem: FilterIdentifiers.app, category: "map")
+        private static let log = Logger(subsystem: Identifiers.app, category: "map")
         weak var webView: WKWebView?
         var onSelect: (String?) -> Void = { _ in }
         var onOffline: () -> Void = {}

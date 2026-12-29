@@ -1,7 +1,7 @@
 import Foundation
 import NetWatchCore
 
-/// Per-connection traffic for every process, without the extension, administrator rights or entitlements.
+/// Per-connection traffic for every process, without the helper, administrator rights or entitlements.
 /// It can observe but not block.
 ///
 /// Runs Apple's own `/usr/bin/nettop` once per sample. Measured on macOS 26.7.3, a run costs about 30 ms of

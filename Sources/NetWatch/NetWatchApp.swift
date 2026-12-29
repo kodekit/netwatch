@@ -54,7 +54,7 @@ private struct MenuBarLabel: View {
     }
 
     private var symbol: String {
-        guard model.firewall.isRunning else { return "network" }
+        guard model.firewall.isRunning, model.preferences.mode == .firewall else { return "network" }
         return model.preferences.isPaused ? "pause.circle" : "network.badge.shield.half.filled"
     }
 }
@@ -70,7 +70,7 @@ private struct MenuBarMenu: View {
             openWindow(id: AppModel.dashboardID)
             NSApp.activate()
         }
-        if model.firewall.isRunning {
+        if model.firewall.isRunning && model.preferences.mode == .firewall {
             Button(model.preferences.isPaused ? "Resume Firewall" : "Pause Firewall") { model.preferences.isPaused.toggle() }
         }
         SettingsLink()

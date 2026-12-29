@@ -1,138 +1,103 @@
 import Foundation
 import NetWatchCore
-import NetworkExtension
 import Observation
-import SystemExtensions
 
-/// Installs, enables and removes the filter extension, and reports its real state.
+/// Installs and removes the firewall helper, keeps the connection to it, and reports its real state.
 @Observable
-final class FirewallController: NSObject {
+final class FirewallController {
     enum State: Equatable {
-        /// This copy of the app was built without the extension, so it can only monitor.
-        case notIncluded
         case off
-        case needsApproval
         case working
         case running
+        /// Installed, but by another copy or version of the app.
+        case outdated
         case failed(String)
     }
 
-    private(set) var state: State
-    /// Called when the filter starts or stops.
+    private(set) var state = State.off
+    /// Called when the helper connects or disconnects.
     @ObservationIgnored var onChange: (() -> Void)?
+    /// The policy to send when connecting.
+    @ObservationIgnored var policy: () -> FirewallPolicy = { FirewallPolicy() }
+    @ObservationIgnored let link = HelperLink()
 
-    let link: FilterLink?
-    private var deactivating = false
+    private static let service = "/Library/LaunchDaemons/\(Identifiers.helper).plist"
 
-    override init() {
-        let location = Bundle.main.bundleURL
-            .appending(path: "Contents/Library/SystemExtensions/\(FilterIdentifiers.filterExtension).systemextension")
-        if let bundle = Bundle(url: location), let service = FilterIdentifiers.machServiceName(in: bundle) {
-            let team = bundle.object(forInfoDictionaryKey: "NetWatchTeamID") as? String
-            link = FilterLink(serviceName: service, team: team)
-            state = .off
-        } else {
-            link = nil
-            state = .notIncluded
-        }
-        super.init()
-        NotificationCenter.default.addObserver(forName: .NEFilterConfigurationDidChange, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in await self?.refresh() }
-        }
+    init() {
+        link.onDisconnect = { [weak self] in Task { await self?.reconnect() } }
+        link.onProblem = { [weak self] message in self?.update(message.map(State.failed) ?? .running) }
     }
 
+    /// The helper is connected. It may still report a problem, in which case the state says so.
+    private(set) var isConnected = false
     var isRunning: Bool { state == .running }
 
-    func refresh() async {
-        guard link != nil, state != .needsApproval, state != .working else { return }
-        let manager = NEFilterManager.shared()
+    func connect() async {
+        guard FileManager.default.fileExists(atPath: Self.service) else { return update(.off) }
+        isConnected = await link.connect(policy: policy())
+        update(isConnected ? .running : .outdated)
+    }
+
+    /// launchd restarts the helper within seconds if it ever stops.
+    private func reconnect() async {
+        isConnected = false
+        update(.working)
+        for delay in [1, 3, 5, 10] {
+            try? await Task.sleep(for: .seconds(delay))
+            await connect()
+            if state != .outdated { return }
+        }
+        update(.failed("The firewall helper stopped. Turn it on again to reinstall it."))
+    }
+
+    /// macOS asks for an administrator's password.
+    func install() async {
+        await runScript(["install", Bundle.main.bundlePath], prompt: "NetWatch wants to install its firewall helper.")
+    }
+
+    /// Restores normal networking and deletes the helper.
+    func remove() async {
+        link.disconnect()
+        isConnected = false
+        await runScript(["remove"], prompt: "NetWatch wants to remove its firewall helper.")
+    }
+
+    private func runScript(_ arguments: [String], prompt: String) async {
+        guard let script = Bundle.main.path(forResource: "helper", ofType: "sh") else { return }
+        update(.working)
+        let command = ([script] + arguments).map { "'" + $0.replacing("'", with: "'\\''") + "'" }.joined(separator: " ")
         do {
-            try await manager.loadFromPreferences()
-            update(manager.isEnabled ? .running : .off)
+            try await Self.runAsAdministrator("/bin/sh " + command, prompt: prompt)
+            await connect()
         } catch {
-            update(.failed(error.localizedDescription))
+            await connect()
+            if state != .running { update(.failed("\(error)")) }
         }
     }
 
-    /// Activates the extension; macOS asks the user to approve it, then to allow filtering.
-    func install() {
-        guard link != nil else { return }
-        update(.working)
-        deactivating = false
-        submit(.activationRequest(forExtensionWithIdentifier: FilterIdentifiers.filterExtension, queue: .main))
-    }
+    private struct Failure: Error, CustomStringConvertible { let description: String }
 
-    /// Turns filtering off and removes the extension from the system.
-    func uninstall() async {
-        guard link != nil else { return }
-        update(.working)
-        deactivating = true
-        let manager = NEFilterManager.shared()
-        try? await manager.loadFromPreferences()
-        try? await manager.removeFromPreferences()
-        submit(.deactivationRequest(forExtensionWithIdentifier: FilterIdentifiers.filterExtension, queue: .main))
-    }
-
-    private func submit(_ request: OSSystemExtensionRequest) {
-        request.delegate = self
-        OSSystemExtensionManager.shared.submitRequest(request)
-    }
-
-    private func enableFilter() async {
-        let manager = NEFilterManager.shared()
-        do {
-            try await manager.loadFromPreferences()
-            let configuration = NEFilterProviderConfiguration()
-            configuration.filterSockets = true
-            configuration.filterPackets = false
-            manager.providerConfiguration = configuration
-            manager.localizedDescription = "NetWatch"
-            manager.isEnabled = true
-            try await manager.saveToPreferences()
-            update(.running)
-        } catch {
-            update(.failed("Filtering was not allowed: \(error.localizedDescription)"))
+    @concurrent private static func runAsAdministrator(_ command: String, prompt: String) async throws {
+        func quoted(_ text: String) -> String {
+            "\"" + text.replacing("\\", with: "\\\\").replacing("\"", with: "\\\"") + "\""
         }
+        let process = Process(), errors = Pipe()
+        process.executableURL = URL(filePath: "/usr/bin/osascript")
+        process.arguments = ["-e", "do shell script \(quoted(command)) with prompt \(quoted(prompt)) with administrator privileges"]
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = errors
+        try process.run()
+        let text = String(decoding: try errors.fileHandleForReading.readToEnd() ?? Data(), as: UTF8.self)
+        process.waitUntilExit()
+        guard process.terminationStatus != 0 else { return }
+        // -128 is Cancel in the password dialog.
+        throw Failure(description: text.contains("-128") ? "The password was not entered, so nothing was changed."
+                                                         : text.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
     private func update(_ new: State) {
         guard new != state else { return }
         state = new
         onChange?()
-    }
-}
-
-extension FirewallController: OSSystemExtensionRequestDelegate {
-    nonisolated func request(_ request: OSSystemExtensionRequest, actionForReplacingExtension existing: OSSystemExtensionProperties,
-                             withExtension ext: OSSystemExtensionProperties) -> OSSystemExtensionRequest.ReplacementAction {
-        .replace
-    }
-
-    nonisolated func requestNeedsUserApproval(_ request: OSSystemExtensionRequest) {
-        Task { @MainActor in update(.needsApproval) }
-    }
-
-    nonisolated func request(_ request: OSSystemExtensionRequest, didFinishWithResult result: OSSystemExtensionRequest.Result) {
-        Task { @MainActor in
-            if deactivating { update(.off) }
-            else if result == .willCompleteAfterReboot { update(.failed("Restart your Mac to finish installing.")) }
-            else { await enableFilter() }
-        }
-    }
-
-    nonisolated func request(_ request: OSSystemExtensionRequest, didFailWithError error: any Error) {
-        let message = Self.explain(error)
-        Task { @MainActor in update(.failed(message)) }
-    }
-
-    private nonisolated static func explain(_ error: any Error) -> String {
-        guard let code = (error as? OSSystemExtensionError)?.code else { return error.localizedDescription }
-        return switch code {
-        case .unsupportedParentBundleLocation: "Move NetWatch to the Applications folder, then try again."
-        case .missingEntitlement, .codeSignatureInvalid, .validationFailed:
-            "macOS rejected this build's signature. It needs an Apple Developer ID with the Network Extension capability."
-        case .authorizationRequired: "macOS did not allow the extension. Try again and approve it in System Settings."
-        default: error.localizedDescription
-        }
     }
 }

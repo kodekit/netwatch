@@ -1,0 +1,131 @@
+#!/bin/bash
+# Installs the real helper on a disposable CI Mac and checks allow, block and ask on live connections.
+# Never run this on a Mac you use: it replaces NetWatch's rules and installs test programs.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+[[ ${CI:-} == true ]] || { echo "For CI machines only" >&2; exit 1; }
+OUT=$PWD/screenshots; mkdir -p "$OUT"
+DOMAIN=io.github.kodekit.netwatch
+DB="$HOME/Library/Application Support/NetWatch/netwatch.sqlite"
+T=$(mktemp -d); T=$(cd "$T" && pwd -P)
+APP=/Applications/NetWatch.app
+FAILED=0
+
+limit() { perl -e 'alarm shift; exec @ARGV' "$@"; }
+pass() { echo "PASS: $1"; }
+miss() { echo "MISS: $1"; FAILED=1; }
+# expect <description> <pattern> <command…>: the command's output must match
+expect() {
+  local what=$1 want=$2 got; shift 2
+  got=$(limit 30 "$@" 2>&1 | tr '\n' ' ')
+  if [[ $got =~ $want ]]; then pass "$what ($got)"; else miss "$what (wanted $want, got $got)"; fi
+}
+preferences() { defaults write $DOMAIN preferences -data "$(printf '%s' "$1" | xxd -p | tr -d '\n')"; }
+rule() { # app key or "", action, destination JSON
+  local id app=""; id=$(uuidgen)
+  [[ -n $1 ]] && app="\"appKey\":\"$1\",\"appName\":\"${1##*/}\","
+  sqlite3 "$DB" "INSERT INTO rules VALUES ('$id', CAST('{\"id\":\"$id\",$app\"destination\":${3:-{\"any\":{\}\}},\"action\":\"$2\",\"lifetime\":\"always\",\"isEnabled\":true,\"createdAt\":0}' AS BLOB))"
+}
+start() { open $APP --args -page "$1" -ApplePersistenceIgnoreState YES; sleep "$2"; }
+quit() { pkill -x NetWatch; while pgrep -qx NetWatch; do sleep 0.2; done; }
+answer() { # Allow or Block, in the question panel
+  limit 15 osascript -e "tell application \"System Events\" to tell process \"NetWatch\"
+    repeat with w in windows
+      repeat with b in (buttons of w) & (buttons of groups of w)
+        if name of b is \"$1\" then
+          click b
+          return \"clicked $1\"
+        end if
+      end repeat
+    end repeat
+    return \"no $1 button in \" & (count windows) & \" windows\"
+  end tell"
+}
+
+for name in allowme blockme askme stayer listener; do clang -Wno-everything -o "$T/$name" Tests/Firewall/client.c || exit 1; done
+swiftc -o "$T/modern" Tests/Firewall/modern.swift && cp "$T/modern" "$T/modernblock" || exit 1
+ditto dist/NetWatch.app $APP
+sudo python3 Tests/Firewall/peer.py 7001 > "$T/peer.log" 2>&1 &
+sleep 2
+
+echo "== learn what this machine itself needs"
+preferences '{"hasCompletedSetup":true}'; start Connections 12; quit
+sqlite3 "$DB" "SELECT DISTINCT app FROM events" | grep -v "^apple/" | while read -r key; do rule "$key" allow; done
+for name in allowme stayer modern; do rule "path:$T/$name" allow; done
+for name in blockme modernblock listener; do rule "path:$T/$name" block; done
+rule "" block '{"domain":{"_0":"example.org"}}'
+
+echo "== before"
+for name in blockme askme; do expect "$name connects" ^connected "$T/$name" tcp 1.1.1.1 443; done
+expect "IPv6 works" ^connected "$T/blockme" tcp fd66::2 80
+expect "modern connects" ^connected "$T/modernblock" tcp 1.1.1.1 443
+speed() { curl -s -o /dev/null -m 15 -w "$1: %{speed_download} B/s, connect %{time_connect} s\n" "https://speed.cloudflare.com/__down?bytes=80000000"; }
+speed "without the firewall"
+( "$T/listener" listen 7001 ) > "$T/listen-before.log"; expect "incoming call accepted" ^accepted cat "$T/listen-before.log"
+
+echo "== install"
+sudo $APP/Contents/Resources/helper.sh install $APP || exit 1
+(sleep 170; sudo $APP/Contents/Resources/helper.sh remove) & # Never leave the machine cut off.
+sudo cat "/Library/Application Support/NetWatch/client-requirement"
+preferences '{"hasCompletedSetup":true,"mode":"firewall","defaultAction":"ask"}'
+start Connections 6
+pgrep -fl NetWatchHelper\|netwatch.helper; sudo pfctl -a com.apple/netwatch -s rules 2>/dev/null
+
+echo "== enforce"
+expect "allowed TCP" ^connected "$T/allowme" tcp 1.1.1.1 443
+expect "blocked TCP" refused "$T/blockme" tcp 1.1.1.1 443
+expect "allowed UDP" ^answered "$T/allowme" udp 1.1.1.1 53
+expect "blocked UDP" refused "$T/blockme" udp 1.1.1.1 53
+expect "allowed IPv6 TCP" ^connected "$T/allowme" tcp fd66::2 80
+expect "blocked IPv6 TCP" refused "$T/blockme" tcp fd66::2 80
+expect "allowed IPv6 UDP" ^answered "$T/allowme" udp fd66::2 53
+expect "blocked IPv6 UDP" refused "$T/blockme" udp fd66::2 53
+expect "allowed Network.framework" ^connected "$T/modern" tcp 1.1.1.1 443
+expect "blocked Network.framework" refused "$T/modernblock" tcp 1.1.1.1 443
+expect "allowed QUIC" ^connected "$T/modern" quic cloudflare-quic.com 443
+expect "blocked QUIC" 'refused|no answer' "$T/modernblock" quic cloudflare-quic.com 443
+for service in 4 8 72 40 184; do expect "type of service $service does not get past" refused "$T/blockme" tcp 1.1.1.1 443 $service; done
+expect "blocked domain" ^000 curl -s -m 8 -o /dev/null -w '%{http_code}' https://example.org
+expect "other domains" ^200 curl -s -m 8 -o /dev/null -w '%{http_code}' https://www.apple.com
+( "$T/listener" listen 7001 ) > "$T/listen.log" & LISTENER=$!
+sleep 4; if grep -q accepted "$T/listen.log"; then miss "blocked incoming connection"; else pass "blocked incoming connection"; fi
+kill $LISTENER; pkill -x listener
+speed "with the firewall"
+
+echo "== ask"
+for choice in Allow Block; do
+  [[ $choice == Block ]] && { cp "$T/askme" "$T/askme2"; NAME=askme2; WANT=refused; } || { NAME=askme; WANT=^connected; }
+  "$T/$NAME" tcp 1.1.1.1 443 > "$T/$NAME.log" 2>&1 &
+  sleep 3; limit 10 screencapture -x "$OUT/7-ask-$choice.png"
+  [[ -s "$T/$NAME.log" ]] && miss "$NAME is held" || pass "$NAME is held"
+  answer $choice; sleep 2
+  expect "$NAME after $choice" $WANT cat "$T/$NAME.log"
+  expect "$NAME again, from the saved rule" $WANT "$T/$NAME" tcp 1.1.1.1 443
+done
+sleep 2; limit 10 screencapture -x "$OUT/8-firewall-active.png"
+sqlite3 "$DB" "SELECT app, decision, json_extract(CAST(body AS TEXT),'\$.reason') FROM events WHERE app LIKE 'path:$T%' ORDER BY first_seen DESC LIMIT 14" | sed "s|$T/||"
+
+echo "== a new block rule ends open connections"
+"$T/stayer" stay 1.1.1.1 80 > "$T/stay.log" 2>&1 &
+sleep 2; quit; sqlite3 "$DB" "DELETE FROM rules WHERE CAST(body AS TEXT) LIKE '%/stayer%'"; rule "path:$T/stayer" block
+start Map 6; expect "open connection was cut" 'connected (Connection reset|Broken pipe|Connection refused)' cat "$T/stay.log"
+
+echo "== the app is closed"
+quit; expect "blocked without the app" refused "$T/blockme" tcp 1.1.1.1 443
+expect "allowed without the app" ^connected "$T/allowme" tcp 1.1.1.1 443
+
+echo "== the helper is killed"
+sudo pkill -9 -f netwatch.helper; sleep 6
+expect "still blocked after a restart" refused "$T/blockme" tcp 1.1.1.1 443
+expect "still allowed after a restart" ^connected "$T/allowme" tcp 1.1.1.1 443
+ps -axo time,rss,comm | grep '[n]etwatch.helper'
+
+echo "== log"
+limit 30 log show --last 4m --style compact --predicate "subsystem BEGINSWITH '$DOMAIN'" | tail -25 | cut -c1-250
+sort "$T/peer.log" | uniq -c | sort -rn | head
+
+echo "== remove"
+sudo $APP/Contents/Resources/helper.sh remove
+expect "rules are gone" ^$ sudo sh -c 'pfctl -a com.apple/netwatch -s rules 2>/dev/null; ls /Library/PrivilegedHelperTools | grep netwatch'
+expect "connections are normal again" ^connected "$T/blockme" tcp 1.1.1.1 443
+exit $FAILED

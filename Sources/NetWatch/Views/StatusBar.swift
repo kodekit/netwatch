@@ -7,9 +7,9 @@ struct FirewallStatus {
     var title: String {
         if model.isSample { return "Sample data" }
         switch model.firewall.state {
-        case .notIncluded, .off: return "Monitoring only"
+        case .off: return "Monitoring only"
         case .working: return "Working…"
-        case .needsApproval: return "Approval needed"
+        case .outdated: return "Firewall needs an update"
         case .failed: return "Firewall problem"
         case .running:
             if model.preferences.isPaused { return "Firewall paused" }
@@ -20,10 +20,9 @@ struct FirewallStatus {
     var detail: String {
         if model.isSample { return "Invented traffic for a preview" }
         switch model.firewall.state {
-        case .notIncluded: return "This build cannot block connections"
-        case .off: return "Firewall extension is not running"
-        case .working: return "Waiting for macOS"
-        case .needsApproval: return "Allow NetWatch in System Settings, General, Login Items & Extensions"
+        case .off: return "Turn on the firewall to enforce rules"
+        case .working: return "Setting up the firewall helper"
+        case .outdated: return "The helper belongs to another version of NetWatch"
         case .failed(let message): return message
         case .running:
             if model.preferences.isPaused { return "All connections are allowed" }
@@ -34,7 +33,7 @@ struct FirewallStatus {
     var color: Color {
         switch model.firewall.state {
         case .failed: Palette.blocked
-        case .needsApproval: .orange
+        case .outdated: .orange
         case .running where !model.preferences.isPaused && model.preferences.mode == .firewall: Palette.allowed
         default: .secondary
         }
@@ -60,10 +59,14 @@ struct StatusBar: View {
 
     @ViewBuilder private var action: some View {
         switch model.firewall.state {
-        case .notIncluded, .working:
-            EmptyView()
-        case .off, .failed, .needsApproval:
-            Button("Turn On") { model.firewall.install() }
+        case .working:
+            ProgressView().controlSize(.small)
+        case .outdated:
+            Button("Update") { model.turnOnFirewall() }
+        case .off, .failed:
+            if !model.isSample { Button("Turn On") { model.turnOnFirewall() } }
+        case .running where model.preferences.mode == .monitor:
+            Button("Turn On") { model.preferences.mode = .firewall }
         case .running:
             Button(model.preferences.isPaused ? "Resume" : "Pause") { model.preferences.isPaused.toggle() }
         }

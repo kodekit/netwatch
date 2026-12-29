@@ -13,7 +13,7 @@ public struct SocketSample: Hashable, Sendable {
     public var bytesOut: UInt64
 
     public var id: String {
-        "\(pid)/\(transport.rawValue)/\(localPort)/\(remoteAddress)/\(remotePort)"
+        Connection.id(pid: pid, transport: transport, localPort: localPort, remote: remoteAddress, remotePort: remotePort)
     }
 }
 

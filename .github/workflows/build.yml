@@ -58,3 +58,26 @@ jobs:
         with:
           name: NetWatch-intel
           path: NetWatch-intel.zip
+
+  firewall:
+    name: Firewall
+    runs-on: macos-26-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build app
+        run: scripts/build.sh
+        timeout-minutes: 10
+      - name: Enforce rules on live connections
+        run: scripts/ci-firewall.sh
+        timeout-minutes: 7
+      # Development branches also print small copies to the log, for reviewers without artifact access.
+      - name: Print screenshots
+        if: always() && startsWith(github.ref_name, 'claude/')
+        run: |
+          mkdir -p small
+          for f in screenshots/*.png; do
+            sips -s format jpeg -s formatOptions 80 --resampleWidth 1600 "$f" --out "small/$(basename "$f" .png).jpg" >/dev/null
+          done
+          cp screenshots/*.txt screenshots/*.log small/ 2>/dev/null || true
+          echo "BEGIN-ARCHIVE"; tar czf - small | base64 -b 4000; echo "END-ARCHIVE"

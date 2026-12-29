@@ -22,7 +22,7 @@ public struct FlowDescription: Hashable, Sendable {
     }
 }
 
-/// Everything the filter needs to decide on its own, sent to it as one snapshot.
+/// Everything the firewall helper needs to decide on its own, sent to it as one snapshot.
 public struct FirewallPolicy: Codable, Equatable, Sendable {
     public enum Mode: String, Codable, Sendable, CaseIterable {
         /// Record traffic, never block.
@@ -42,6 +42,9 @@ public struct FirewallPolicy: Codable, Equatable, Sendable {
     /// installation cannot cut off DNS, software update or sign-in.
     public var allowsAppleSoftware: Bool
     public var rules: [Rule]
+
+    /// Whether connections have to be checked at all.
+    public var isEnforced: Bool { mode == .firewall && !isPaused }
 
     public init(mode: Mode = .monitor, isPaused: Bool = false, defaultAction: DefaultAction = .ask,
                 allowsAppleSoftware: Bool = true, rules: [Rule] = []) {

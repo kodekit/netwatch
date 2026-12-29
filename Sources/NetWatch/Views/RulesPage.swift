@@ -47,7 +47,7 @@ struct RulesPage: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !model.firewall.isRunning && !model.isSample {
-                Text("Rules are saved but not enforced while the firewall extension is off.")
+                Text("Rules are saved but not enforced while the firewall is off.")
                     .font(.callout).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity).padding(8).background(.bar)
             }

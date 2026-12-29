@@ -1,4 +1,5 @@
 import NetWatchCore
+import ServiceManagement
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -10,13 +11,14 @@ struct SettingsView: View {
             Tab("History", systemImage: "clock") { HistorySettings() }
         }
         .formStyle(.grouped)
-        .frame(width: 500, height: 400)
+        .frame(width: 500, height: 460)
     }
 }
 
 private struct FirewallSettings: View {
     @Environment(AppModel.self) private var model
     @State private var confirmsRemoval = false
+    @State private var opensAtLogin = SMAppService.mainApp.status == .enabled
 
     var body: some View {
         @Bindable var model = model
@@ -24,12 +26,13 @@ private struct FirewallSettings: View {
         Form {
             Section {
                 LabeledContent(status.title) {
-                    if model.firewall.link != nil {
-                        if model.firewall.isRunning {
-                            Button("Remove Extension…") { confirmsRemoval = true }
-                        } else {
-                            Button("Turn On") { model.firewall.install() }
-                        }
+                    switch model.firewall.state {
+                    case .working: ProgressView().controlSize(.small)
+                    case .off: Button("Turn On") { model.turnOnFirewall() }
+                    case .outdated, .failed:
+                        Button("Reinstall") { model.turnOnFirewall() }
+                        Button("Remove Helper…") { confirmsRemoval = true }
+                    case .running: Button("Remove Helper…") { confirmsRemoval = true }
                     }
                 }
                 Text(status.detail).font(.callout).foregroundStyle(.secondary)
@@ -49,10 +52,19 @@ private struct FirewallSettings: View {
                     Text("Keeps DNS, updates and sign-in working. Your own rules still come first.")
                 }
             }
-            .disabled(model.firewall.link == nil)
+            Section {
+                Toggle(isOn: $opensAtLogin) {
+                    Text("Open NetWatch at login")
+                    Text("While NetWatch is closed it cannot ask, so apps without a rule are blocked.")
+                }
+                .onChange(of: opensAtLogin) { _, opens in
+                    if opens { try? SMAppService.mainApp.register() } else { try? SMAppService.mainApp.unregister() }
+                    opensAtLogin = SMAppService.mainApp.status == .enabled
+                }
+            }
         }
-        .confirmationDialog("Remove the firewall extension?", isPresented: $confirmsRemoval) {
-            Button("Remove", role: .destructive) { Task { await model.firewall.uninstall() } }
+        .confirmationDialog("Remove the firewall helper?", isPresented: $confirmsRemoval) {
+            Button("Remove", role: .destructive) { Task { await model.firewall.remove() } }
         } message: {
             Text("Connections will no longer be blocked. Rules and history are kept. Do this before deleting the app.")
         }
