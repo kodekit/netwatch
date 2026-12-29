@@ -5,10 +5,12 @@ import SwiftUI
 struct AppListView: View {
     @Environment(AppModel.self) private var model
     @State private var expanded: Set<String> = []
+    /// Positions while the pointer is over the list, so that a row cannot move away just before a click.
+    @State private var heldOrder: [String: Int]?
 
     var body: some View {
         @Bindable var model = model
-        let rows = model.visibleRows
+        let rows = arranged(model.visibleRows)
         List(selection: $model.selection) {
             ForEach(rows) { row in
                 AppRowView(row: row, isExpanded: expanded.contains(row.id)) { toggle(row.id) }
@@ -21,6 +23,10 @@ struct AppListView: View {
             }
         }
         .listStyle(.sidebar)
+        .onHover { isInside in
+            guard isInside else { return heldOrder = nil }
+            heldOrder = Dictionary(uniqueKeysWithValues: model.visibleRows.enumerated().map { ($1.id, $0) })
+        }
         .environment(\.defaultMinListRowHeight, 34)
         .overlay {
             if rows.isEmpty {
@@ -52,6 +58,14 @@ struct AppListView: View {
             }
             .background(.bar)
         }
+    }
+
+    /// Busiest first, or the held order with new apps at the end.
+    private func arranged(_ rows: [AppRow]) -> [AppRow] {
+        guard let heldOrder else { return rows }
+        return rows.enumerated().sorted {
+            (heldOrder[$0.element.id] ?? .max, $0.offset) < (heldOrder[$1.element.id] ?? .max, $1.offset)
+        }.map(\.element)
     }
 
     private func toggle(_ key: String) {

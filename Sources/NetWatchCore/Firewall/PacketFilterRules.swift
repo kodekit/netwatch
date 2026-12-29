@@ -44,13 +44,15 @@ public enum PacketFilterRules {
         var lines = [
             "pass quick on lo0 all no state",
             "pass quick on \(tunnel) all no state",
+        ]
+        lines += ending.map { "block return out quick \(match($0))" }.sorted()
+        lines += [
+            // Everything after the opening packets of a TCP connection, first because it is nearly all traffic.
+            "pass quick proto tcp all flags /S no state",
             // Local discovery and address assignment.
             "pass quick inet proto udp from any to { 224.0.0.0/4, 255.255.255.255 } no state",
             "pass out quick inet proto udp from any port 68 to any port 67 no state",
             "pass quick inet6 from any to { fe80::/10, ff00::/8 } no state",
-        ]
-        lines += ending.map { "block return out quick \(match($0))" }.sorted()
-        lines += [
             "anchor \"openings\"",
             // Released by the helper. Apps may set a type of service of their own.
             "pass out quick proto tcp all flags SE/SAEW no state",

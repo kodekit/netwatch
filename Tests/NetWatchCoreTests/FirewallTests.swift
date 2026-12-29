@@ -100,7 +100,8 @@ import Testing
         let block = try #require(lines.firstIndex(of: "block return out quick proto tcp from 10.0.0.2 port 5000 to 1.1.1.1 port 443"))
         let release = try #require(lines.firstIndex { $0.contains("flags SE/SAEW") })
         let opening = try #require(lines.firstIndex(of: "anchor \"openings\""))
-        #expect(block < opening && opening < release)
+        let established = try #require(lines.firstIndex(of: "pass quick proto tcp all flags /S no state"))
+        #expect(block < established && established < opening && opening < release)
         #expect(lines.filter { $0.contains("route-to (utun9 ") }.count == 7)
         // Marks set by apps are caught before the helper's own mark is accepted.
         let caught = try #require(lines.firstIndex { $0.contains("tos 0x7f ") })
