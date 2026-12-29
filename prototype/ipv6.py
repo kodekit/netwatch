@@ -32,29 +32,41 @@ udp = l4(17, struct.pack("!HHHH", 5555, 53, 12, 0) + b"ping", 6)
 def syn(f): return l4(6, struct.pack("!HHIIBBHHH", 5556, 80, 1, 0, 0x50, f, 65535, 0, 0), 16)
 print(sh("pfctl -E")); print(sh("sysctl net.inet6.ip6 | grep -i -E 'check|strong|forward|source'; sysctl net.inet.ip | grep -i check"))
 
-print("== pf refuses by itself")
+def first():
+    while select.select([H], [], [], 1)[0]:
+        p = H.recv(4096)[4:]
+        if p[0] >> 4 == 6 and p[24:40] == D and p[6] in (6, 17): return p
+print("== refusals")
 SUB = A + "/decided"
 rules(f"pass quick on lo0 all no state\npass quick on {h} all no state\nanchor \"decided\"\n"
       f"pass out quick inet6 proto tcp all flags SE/SAEW no state\n"
       f"pass out quick route-to ({h} fd4e:7761::2) inet6 proto {{ tcp udp }} from any to fd66::2 no state")
 print(sh(f"pfctl -a {A} -s rules 2>/dev/null"))
 for kind, name in [(17, "udp"), (6, "tcp")]:
-    for verdict in ["block return", "pass"]:
+    for verdict in ["icmp 4", "icmp 1", "pass"]:
         inp(); n = heard()
         a = socket.socket(socket.AF_INET6, socket.SOCK_DGRAM if kind == 17 else socket.SOCK_STREAM); a.setblocking(False)
         try: a.connect(("fd66::2", 53 if kind == 17 else 80))
         except BlockingIOError: pass
         if kind == 17: a.send(b"ping")
-        if not select.select([H], [], [], 1)[0]: print("  helper saw nothing"); continue
-        p = H.recv(4096)[4:]; sp, dp = struct.unpack("!HH", p[40:44]); t0 = time.time()
-        rule = f"{verdict} out quick inet6 proto {name} from fd66::1 port {sp} to fd66::2 port {dp}" + (" keep state" if (verdict, kind) == ("pass", 17) else " no state" if verdict == "pass" else "")
-        e = sh(f"pfctl -a {SUB} -f - 2>&1 | grep -i syntax", rule + "\n"); t1 = time.time()
-        seg = bytearray(p[40:]); seg[16 if kind == 6 else 6:][:2]
-        r = raw(kind, l4(kind, bytes(seg[:16]) + b"\0\0" + bytes(seg[18:]), 16) if kind == 6 else l4(kind, bytes(seg[:6]) + b"\0\0" + bytes(seg[8:]), 6), 0)
-        w = select.select([a], [a] if kind == 6 else [], [a], 3)
+        p = first()
+        if not p: print("  helper saw nothing"); continue
+        sp, dp = struct.unpack("!HH", p[40:44]); t0 = time.time(); e = ""
+        if verdict == "pass":
+            rule = f"pass out quick inet6 proto {name} from fd66::1 port {sp} to fd66::2 port {dp} " + ("keep state" if kind == 17 else "flags S/SA no state")
+            e = sh(f"pfctl -a {SUB} -f - 2>&1 | grep -i syntax", rule + "\n")
+        t1 = time.time(); seg = bytes(p[40:]); at = 16 if kind == 6 else 6
+        if verdict == "pass": r = raw(kind, l4(kind, seg[:at] + b"\0\0" + seg[at + 2:], at), 0)
+        else:
+            m = socket.socket(socket.AF_INET6, socket.SOCK_RAW, 58); m.bind(("fd66::1", 0))
+            r = m.sendto(bytes([1, int(verdict[-1]), 0, 0, 0, 0, 0, 0]) + p[:1232], ("fd66::1", 0))
+        select.select([a], [a] if kind == 6 else [], [a], 3); took = time.time() - t1
         err = a.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR)
-        try: got = a.recv(99) if kind == 17 else ""
+        try: got = a.recv(99) if kind == 17 and not err else ""
         except OSError as x: got = repr(x)
-        print(f"  {name} {verdict}: {e} sent {r}, error {err} {os.strerror(err)}, got {got}, pfctl {1000*(t1-t0):.0f} ms, app answered after {1000*(time.time()-t1):.0f} ms, peer heard {heard()-n}")
+        print(f"  {name} {verdict}: {e} sent {r}, error {err} {os.strerror(err)}, got {got}, pfctl {1000*(t1-t0):.0f} ms, app answered after {1000*took:.0f} ms, peer heard {heard()-n}")
         a.close()
+print("== another load"); 
+for i in range(4):
+    t = time.time(); sh(f"pfctl -a {SUB} -f -", "pass out quick inet6 proto udp from fd66::1 port 1 to fd66::2 port 2 keep state\n"); print(f"  {1000*(time.time()-t):.0f} ms")
 sh(f"pfctl -a {SUB} -F all; pfctl -a {A} -F all"); peer.kill()
