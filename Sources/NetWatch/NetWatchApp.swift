@@ -11,7 +11,11 @@ struct NetWatchApp: App {
                 .environment(delegate.model)
                 .frame(minWidth: 980, minHeight: 600)
         }
-        .defaultSize(width: 1_280, height: 780)
+        .defaultWindowPlacement { _, context in
+            // Never larger than a small or scaled display.
+            let screen = context.defaultDisplay.visibleRect.size
+            return WindowPlacement(size: CGSize(width: min(1_280, screen.width), height: min(780, screen.height)))
+        }
 
         Settings {
             SettingsView().environment(delegate.model)

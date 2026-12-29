@@ -1,0 +1,49 @@
+name: Map diagnosis
+on: { push: { paths: ['.github/workflows/mapdiag.yml'] } }
+permissions: { contents: read }
+jobs:
+  diag:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - run: scripts/build.sh
+        timeout-minutes: 12
+      - name: Variants
+        run: |
+          set -x
+          system_profiler SPDisplaysDataType | head -20
+          defaults write io.github.kodekit.netwatch preferences -data "$(printf '{"hasCompletedSetup":true}' | xxd -p)"
+          mkdir -p small
+          R=dist/NetWatch.app/Contents/Resources/Map
+          cp $R/map.js base.js
+          cat > diag.js <<'J'
+          setTimeout(() => { const lines = []; const m = window.__m; const put = (k, f) => { try { lines.push(k + ": " + JSON.stringify(f())); } catch (e) { lines.push(k + " ERR " + e); } };
+            const c = m.getCanvas(), gl = m.painter.context.gl;
+            put("canvas", () => [c.width, c.height, c.clientWidth, c.clientHeight, getComputedStyle(c).cssText.slice(0,80), devicePixelRatio]);
+            put("lost", () => gl.isContextLost()); put("err", () => gl.getError());
+            put("renderer", () => { const e = gl.getExtension("WEBGL_debug_renderer_info"); return [gl.getParameter(gl.VERSION), e && gl.getParameter(e.UNMASKED_RENDERER_WEBGL)]; });
+            put("style", () => [m.isStyleLoaded(), m.areTilesLoaded(), m.loaded(), m.getStyle().layers.length, Object.keys(m.getStyle().sources)]);
+            put("webgl problems", () => window.__p);
+            put("ctx", () => m._contextLost ?? null); m.on("error", e => window.__p.push(String(e.error))); put("raf", () => window.__raf);
+            m.once("render", () => { try { const p = new Uint8Array(4); gl.readPixels(200, 200, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, p); lines.push("pixel " + p + " fb " + gl.getParameter(gl.FRAMEBUFFER_BINDING)); } catch (e) { lines.push("px " + e); } show(); });
+            m.triggerRepaint();
+            const show = () => { let d = document.getElementById("dd") || document.body.appendChild(document.createElement("pre")); d.id = "dd"; d.style.cssText = "position:fixed;top:60px;left:5px;right:5px;z-index:99;background:#ff0;color:#000;font:11px monospace;white-space:pre-wrap"; d.textContent = lines.join("\n"); };
+            show(); }, 12000);
+          window.__p = []; window.__raf = 0; (function f(){ window.__raf++; requestAnimationFrame(f); })();
+          addEventListener("unhandledrejection", e => window.__p.push("rej " + e.reason));
+          addEventListener("securitypolicyviolation", e => window.__p.push("csp " + e.violatedDirective + " " + e.blockedURI));
+          J
+          run() {
+            codesign --force --sign - dist/NetWatch.app
+            open -n dist/NetWatch.app --args -page Map -ApplePersistenceIgnoreState YES -SampleData YES
+            sleep 20; screencapture -x $1.png; sips -s format jpeg -s formatOptions 70 --resampleWidth 1200 $1.png --out small/$1.jpg
+            pkill -x NetWatch; sleep 1
+          }
+          mk() { cat diag.js base.js | sed 's/map = new maplibregl.Map/window.__m = map = new maplibregl.Map/' > $R/map.js; }
+          mk; run a-asis
+          mk; sed -i '' 's/canvasContextAttributes: .*$//' $R/map.js; run b-default-power
+          mk; sed -i '' 's/style: url ?? offlineStyle()/style: offlineStyle()/' $R/map.js; run c-offline
+          sudo log show --last 3m --style compact --predicate "subsystem == 'io.github.kodekit.netwatch'" | tail -30 > small/log.txt || true
+      - if: always()
+        run: echo "BEGIN-ARCHIVE"; tar czf - small | base64 -b 4000; echo "END-ARCHIVE"
