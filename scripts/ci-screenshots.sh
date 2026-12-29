@@ -72,7 +72,6 @@ for wanted in 1 0; do
   else echo "error: rule switch left $(rules) rules, wanted $wanted" >&2; FAILED=1; fi
   if (( wanted )); then capture 2-rule-switch 0; fi
 done
-perl -e 'alarm shift; exec @ARGV' 40 osascript -e 'tell application "System Events" to tell process "NetWatch" to get {role, description, name} of UI elements of UI element 1 of row 1 of outline 1 of scroll area 1 of group 1 of splitter group 1 of group 1 of window 1' || true
 quit
 kill $TRAFFIC 2>/dev/null || true
 
