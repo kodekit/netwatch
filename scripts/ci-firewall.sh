@@ -1,7 +1,7 @@
 #!/bin/bash
 # Tries the real filter on a disposable CI Mac with System Integrity Protection off: installs an ad-hoc
 # signed extension, approves it, and checks that a rule blocks one connection and not another.
-# Never run this on a Mac you use; it changes the account password.
+# Never run this on a Mac you use; it adds an administrator account.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 [[ ${CI:-} == true ]] || { echo "For CI machines only" >&2; exit 1; }
@@ -48,26 +48,50 @@ preferences "$SETUP"; start Map 8
 limit 10 osascript -e 'tell application "System Events" to key code 36'
 sleep 5; shot f1-approval
 limit 10 systemextensionsctl list
-# Approve it the way a person does, with a password set for this disposable machine.
-PASSWORD=$(uuidgen); sudo dscl . -passwd "/Users/$USER" "$PASSWORD"
+# Approve it the way a person does, with a temporary administrator made for this disposable machine.
+ADMIN=netwatchtest PASSWORD=$(uuidgen)
+limit 30 sudo sysadminctl -addUser $ADMIN -password "$PASSWORD" -admin 2>&1 | tail -2
+pkill -x "System Settings"
 open "x-apple.systempreferences:com.apple.LoginItems-Settings.extension?extensionPointIdentifier=com.apple.system_extension.network_extension.extension-point"
-sleep 8; shot f1-settings
-limit 40 osascript <<'SCRIPT'
+for _ in {1..20}; do
+  [[ $(limit 5 osascript -e 'tell application "System Events" to count windows of process "System Settings"') -gt 0 ]] && break; sleep 2
+done
+sleep 6; shot f1-settings
+limit 60 osascript <<'SCRIPT'
 tell application "System Events" to tell process "System Settings"
   repeat with e in (entire contents of window 1)
     try
-      if role of e is "AXCheckBox" then
-        log "switch: " & (value of e)
+      set r to role of e
+      if r is "AXCheckBox" then
+        log "switch " & (description of e) & " " & (value of e)
         if value of e is 0 then click e
         return "switched on"
+      else if r is "AXButton" or r is "AXStaticText" then
+        log r & " " & (description of e) & " " & (value of e)
       end if
     end try
   end repeat
   return "no switch found"
 end tell
 SCRIPT
-sleep 4; shot f1-password
-limit 10 osascript -e "tell application \"System Events\" to keystroke \"$PASSWORD\"" -e 'tell application "System Events" to key code 36'
+sleep 5; shot f1-password
+ADMIN=$ADMIN PASSWORD=$PASSWORD limit 30 osascript <<'SCRIPT'
+tell application "System Events"
+  repeat with p in (every process whose name is in {"SecurityAgent", "coreautha", "System Settings", "LocalAuthenticationRemoteService"})
+    repeat with w in windows of p
+      set f to (every text field of w)
+      log (name of p) & ": " & (count f) & " fields"
+      if (count f) is 2 then
+        set value of item 1 of f to (system attribute "ADMIN")
+        set value of item 2 of f to (system attribute "PASSWORD")
+        key code 36
+        return "answered"
+      end if
+    end repeat
+  end repeat
+  return "no password prompt found"
+end tell
+SCRIPT
 sleep 6; shot f1-switched
 sudo plutil -extract extensions.0.state raw $EXTENSIONS
 pkill -x "System Settings"

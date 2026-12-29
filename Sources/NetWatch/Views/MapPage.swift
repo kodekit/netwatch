@@ -16,6 +16,7 @@ struct MapPage: View {
         MapView(content: content, styles: styles, fitRequest: fitRequest,
                 onSelect: { model.selection = $0.map(Selection.place) }, onOffline: { isOffline = true },
                 onDrawable: { isDrawable = $0 })
+            .opacity(isDrawable ? 1 : 0)
             .ignoresSafeArea(edges: .bottom)
             .overlay {
                 if !isDrawable {
