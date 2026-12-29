@@ -51,30 +51,28 @@ sleep 3; cpu "NetWatch, window closed"
 quit
 launch Connections; capture 2-live-connections 12
 # The rule switch: a click on Block saves a rule, a second click removes it.
-click() { # accessibility label
-  perl -e 'alarm shift; exec @ARGV' 40 osascript - "$1" <<'SCRIPT'
-on run argv
-  tell application "System Events" to tell process "NetWatch"
-    repeat with e in (entire contents of window 1)
-      try
-        if role of e is "AXButton" and description of e is (item 1 of argv) then
-          perform action "AXPress" of e
-          return "clicked " & (item 1 of argv)
-        end if
-      end try
-    end repeat
-  end tell
-  return "not found: " & (item 1 of argv)
-end run
+click() { # x and y from the window's top left corner; a real mouse click
+  perl -e 'alarm shift; exec @ARGV' 20 osascript -l JavaScript - "$1" "$2" <<'SCRIPT'
+function run([x, y]) {
+  ObjC.import("CoreGraphics");
+  const [left, top] = Application("System Events").processes.byName("NetWatch").windows[0].position();
+  const point = { x: left + Number(x), y: top + Number(y) };
+  for (const type of [$.kCGEventMouseMoved, $.kCGEventLeftMouseDown, $.kCGEventLeftMouseUp]) {
+    $.CGEventPost($.kCGHIDEventTap, $.CGEventCreateMouseEvent($(), type, point, $.kCGMouseButtonLeft));
+    delay(0.2);
+  }
+  return `clicked ${point.x}, ${point.y}`;
+}
 SCRIPT
 }
 rules() { sqlite3 "$DB" "SELECT COUNT(*) FROM rules"; }
 for wanted in 1 0; do
-  click "Block curl" || true; sleep 2
+  click 286 147 || true; sleep 2 # the block side of the first app
   if (( $(rules) == wanted )); then echo "PASS: rule switch leaves $wanted rule(s)"
   else echo "error: rule switch left $(rules) rules, wanted $wanted" >&2; FAILED=1; fi
   if (( wanted )); then capture 2-rule-switch 0; fi
 done
+perl -e 'alarm shift; exec @ARGV' 40 osascript -e 'tell application "System Events" to tell process "NetWatch" to get {role, description, name} of UI elements of UI element 1 of row 1 of outline 1 of scroll area 1 of group 1 of splitter group 1 of group 1 of window 1' || true
 quit
 kill $TRAFFIC 2>/dev/null || true
 
