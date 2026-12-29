@@ -27,19 +27,23 @@ Apple's content filter API needs a paid developer account ([Apple DTS](https://d
 
 TCP has a recognisable first packet (SYN without ACK), so the rest of the connection never touches the helper or a `pf` state. UDP has none, so releasing a packet creates a `pf` state that the following ones match.
 
+**How `pf` recognises a released packet.** TCP carries the flags SYN and ECE without CWR, which no system sends and which receivers treat as a plain SYN. Released connections therefore do not use ECN. UDP over IPv4 carries a type of service that `pf` can match. `pf` has no equivalent for IPv6, so each UDP conversation there gets a rule of its own for ten seconds, in the anchor `com.apple/netwatch/openings`. That takes about 30 ms once per conversation.
+
+**IPv6 refusals.** macOS accepts an incoming IPv6 packet only on the interface that has its address, so the tunnel cannot answer in a server's name as it does for IPv4. The Mac sends itself an ICMPv6 "port unreachable" instead. For the same reason an allowed incoming IPv6 connection starts with the caller's second attempt, about a second later.
+
 **Nothing in `/etc` changes.** macOS's own `pf.conf` evaluates every anchor below `com.apple`, so the rules live in `com.apple/netwatch`. The helper checks every 10 seconds that they are still in place and tells the app if other software has replaced the main rules.
 
 **Failing open or closed.** In monitor mode or while paused the rules are removed and connections do not touch the helper. A missing or unreadable policy means monitor mode. If the helper crashes, new connections wait until launchd restarts it a few seconds later.
 
 **Who may control it.** `helper.sh` records the code signature requirement of the app that installs it, in a file only root can write. For an ad-hoc signed app that is its exact hash, so a changed copy is refused until it is installed again.
 
-**What it is not.** NetWatch controls ordinary software. A program written to evade it could mark its own packets, and anything running as root can remove the rules.
+**What it is not.** NetWatch controls ordinary software. A program written to evade it could send UDP over IPv4 with the same mark, and anything running as root can remove the rules.
 
 ## Decisions
 
 **Ask holds the connection.** The app keeps retrying the first packet by itself while the question is open. If NetWatch is closed there is nobody to ask, so the connection is blocked and logged.
 
-**Rules follow code signatures.** The key is `apple/<id>`, `<team>/<id>`, or the path for unsigned programs. The helper validates the running process. Helpers of an app count as that app only when the signer matches.
+**Rules follow code signatures.** The key is `apple/<id>`, `<team>/<id>`, the path for unsigned programs, or an unverified name when the program file is gone. The helper validates the running process. Helpers of an app count as that app only when the signer matches.
 
 **Rule order.** Destination weighs 8, app 4, port 2, protocol or direction 1. The highest total wins, Block wins a tie. This gives app + destination + port, app + destination, destination, app + port, app, then the default.
 
@@ -68,7 +72,7 @@ TCP has a recognisable first packet (SYN without ACK), so the rest of the connec
 ## References
 
 - `man 5 pf.conf`, `man 8 pfctl`, `man 4 bpf`, `man 8 nettop`, `man 5 launchd.plist`
-- [RFC 9293](https://www.rfc-editor.org/rfc/rfc9293) (TCP), [RFC 1071](https://www.rfc-editor.org/rfc/rfc1071) (checksums), [RFC 1035](https://www.rfc-editor.org/rfc/rfc1035) (DNS), [RFC 2474](https://www.rfc-editor.org/rfc/rfc2474) (packet marks)
+- [RFC 9293](https://www.rfc-editor.org/rfc/rfc9293) (TCP), [RFC 1071](https://www.rfc-editor.org/rfc/rfc1071) (checksums), [RFC 1035](https://www.rfc-editor.org/rfc/rfc1035) (DNS), [RFC 2474](https://www.rfc-editor.org/rfc/rfc2474) and [RFC 3168](https://www.rfc-editor.org/rfc/rfc3168) (packet marks), [RFC 4443](https://www.rfc-editor.org/rfc/rfc4443) (ICMPv6)
 - [mitmproxy: transparent proxying](https://docs.mitmproxy.org/stable/howto/transparent/), for `route-to` with a Mac's own traffic
 - [NSXPCListener.setConnectionCodeSigningRequirement](https://developer.apple.com/documentation/foundation/nsxpclistener)
 - [MaxMind DB file format](https://maxmind.github.io/MaxMind-DB/)

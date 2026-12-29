@@ -38,6 +38,7 @@ After replacing the app with a new version, NetWatch asks you to update the help
 - Apple's own software is allowed unless you add a rule for it. Settings, Firewall can change that.
 - A new block rule also ends connections the app already has open, the next time they send something.
 - Domain rules rely on the DNS answers your Mac receives. They do not work with encrypted DNS or iCloud Private Relay.
+- Over a VPN that carries IPv6, a blocked IPv6 connection may time out instead of failing at once.
 - Incoming rules cover TCP. Local discovery (Bonjour, AirDrop) is not filtered.
 - Locations are country-level estimates. VPNs, CDNs and cloud hosts often appear far from the real server. Lines show endpoints, not routes.
 - The map tile service sees which area of the map you view, never your connections. Settings, Map can turn tiles off.
