@@ -84,7 +84,7 @@ private struct AppRowView: View {
             }
             Spacer(minLength: 4)
             ActivityMeter(rate: row.rate)
-            RuleMenu(app: row.app, rule: row.rule)
+            RuleSwitch(app: row.app, rule: row.rule)
         }
         .help(row.app.path)
     }
@@ -119,46 +119,48 @@ private struct ActivityMeter: View {
     }
 }
 
-/// Shows and changes the app-wide rule.
-struct RuleMenu: View {
+/// Shows and changes the app-wide rule: block on the left, allow on the right, neither side lit without a rule.
+/// Clicking the lit side removes the rule. The shortcut menu holds the less common choices.
+struct RuleSwitch: View {
     @Environment(AppModel.self) private var model
     let app: AppIdentity
     let rule: Rule?
 
     var body: some View {
-        Menu {
-            Button("Always Allow", systemImage: "checkmark") { model.setAppRule(app, action: .allow) }
-            Button("Always Block", systemImage: "xmark") { model.setAppRule(app, action: .block) }
+        HStack(spacing: 0) {
+            side(.block, symbol: "xmark", color: Palette.blocked)
+            side(.allow, symbol: "checkmark", color: Palette.allowed)
+        }
+        .background(.quaternary)
+        .clipShape(.rect(cornerRadius: 6))
+        .contextMenu {
             // Only apps with a bundle announce that they quit.
             if app.path.hasSuffix(".app") {
-                Divider()
                 Button("Allow Until Quit") { model.setAppRule(app, action: .allow, lifetime: .untilQuit) }
                 Button("Block Until Quit") { model.setAppRule(app, action: .block, lifetime: .untilQuit) }
+                Divider()
             }
-            Divider()
             Button("Remove Rule") { model.setAppRule(app, action: nil) }.disabled(rule == nil)
-        } label: {
-            Text(title).foregroundStyle(color)
         }
-        .menuStyle(.borderlessButton)
-        .frame(width: 68, alignment: .trailing)
-        .accessibilityLabel("Rule for \(app.name): \(title)")
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Rule for \(app.name)")
     }
 
-    private var title: String {
-        switch rule?.action {
-        case .allow: "Allow"
-        case .block: "Block"
-        case nil: "No rule"
+    private func side(_ action: RuleAction, symbol: String, color: Color) -> some View {
+        let isOn = rule?.action == action
+        let name = action == .allow ? "Allow" : "Block"
+        return Button { model.setAppRule(app, action: isOn ? nil : action) } label: {
+            Image(systemName: symbol)
+                .font(.caption.weight(.bold))
+                .foregroundStyle(isOn ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
+                .frame(width: 24, height: 20)
+                .background(isOn ? color : .clear)
+                .contentShape(.rect)
         }
-    }
-
-    private var color: Color {
-        switch rule?.action {
-        case .allow: Palette.allowed
-        case .block: Palette.blocked
-        case nil: .secondary
-        }
+        .buttonStyle(.plain)
+        .help(isOn ? "Remove this rule" : "\(name) \(app.name)")
+        .accessibilityLabel("\(name) \(app.name)")
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
 

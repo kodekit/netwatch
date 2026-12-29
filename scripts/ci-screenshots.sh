@@ -49,7 +49,33 @@ sample "$PID" 5 -file $OUT/sample.txt >/dev/null 2>&1 || true
 osascript -e 'tell application "System Events" to keystroke "w" using command down' || true
 sleep 3; cpu "NetWatch, window closed"
 quit
-launch Connections; capture 2-live-connections 12; quit
+launch Connections; capture 2-live-connections 12
+# The rule switch: a click on Block saves a rule, a second click removes it.
+click() { # accessibility label
+  perl -e 'alarm shift; exec @ARGV' 40 osascript - "$1" <<'SCRIPT'
+on run argv
+  tell application "System Events" to tell process "NetWatch"
+    repeat with e in (entire contents of window 1)
+      try
+        if role of e is "AXButton" and description of e is (item 1 of argv) then
+          perform action "AXPress" of e
+          return "clicked " & (item 1 of argv)
+        end if
+      end try
+    end repeat
+  end tell
+  return "not found: " & (item 1 of argv)
+end run
+SCRIPT
+}
+rules() { sqlite3 "$DB" "SELECT COUNT(*) FROM rules"; }
+for wanted in 1 0; do
+  click "Block curl" || true; sleep 2
+  if (( $(rules) == wanted )); then echo "PASS: rule switch leaves $wanted rule(s)"
+  else echo "error: rule switch left $(rules) rules, wanted $wanted" >&2; FAILED=1; fi
+  if (( wanted )); then capture 2-rule-switch 0; fi
+done
+quit
 kill $TRAFFIC 2>/dev/null || true
 
 EVENTS=$(sqlite3 "$DB" 'SELECT COUNT(*) FROM events')

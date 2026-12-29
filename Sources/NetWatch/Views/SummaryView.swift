@@ -178,7 +178,7 @@ private struct AppSection: View {
 
     var body: some View {
         Section("Application") {
-            LabeledContent("Rule") { RuleMenu(app: row.app, rule: row.rule) }
+            LabeledContent("Rule") { RuleSwitch(app: row.app, rule: row.rule) }
             LabeledContent("Received", value: row.bytesIn.byteText)
             LabeledContent("Sent", value: row.bytesOut.byteText)
             Detail(title: "Signed as", value: row.app.key)
