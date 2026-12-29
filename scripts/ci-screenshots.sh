@@ -54,10 +54,7 @@ if (( EVENTS == 0 || BYTES == 0 )); then
 fi
 
 # Sample data, which shows states the runner cannot produce.
-launch Map -SampleData YES; capture 3-sample-map 14
-ps -o %cpu,rss,time -p "$PID"; sample "$PID" 2 -file $OUT/sample.txt >/dev/null 2>&1 || true
-sed -n '/Call graph/,/Total number/p' $OUT/sample.txt | cut -c1-200 | head -70
-quit
+launch Map -SampleData YES; capture 3-sample-map 14; quit
 launch Rules -SampleData YES; capture 4-sample-rules 6; quit
 osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true' || true
 launch Map -SampleData YES; capture 5-sample-map-dark 14; quit

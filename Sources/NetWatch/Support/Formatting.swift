@@ -1,4 +1,3 @@
-import AppKit
 import NetWatchCore
 import SwiftUI
 
@@ -49,35 +48,6 @@ extension Decision {
         case .blocked: Palette.blocked
         case .unconfirmed: Palette.unconfirmed
         }
-    }
-}
-
-/// The app's own Finder icon, or a system symbol for background services.
-struct AppIcon: View {
-    let app: AppIdentity
-    var size: CGFloat = 20
-
-    private static let cache = NSCache<NSString, NSImage>()
-
-    var body: some View {
-        Group {
-            if app.path.hasSuffix(".app"), let image = Self.image(for: app.path) {
-                Image(nsImage: image).resizable()
-            } else {
-                Image(systemName: app.isSystemService ? "gearshape" : "terminal")
-                    .resizable().scaledToFit().padding(size * 0.12).foregroundStyle(.secondary)
-            }
-        }
-        .frame(width: size, height: size)
-        .accessibilityHidden(true)
-    }
-
-    private static func image(for path: String) -> NSImage? {
-        if let hit = cache.object(forKey: path as NSString) { return hit }
-        guard FileManager.default.fileExists(atPath: path) else { return nil }
-        let image = NSWorkspace.shared.icon(forFile: path)
-        cache.setObject(image, forKey: path as NSString)
-        return image
     }
 }
 
