@@ -265,7 +265,7 @@ final class AppModel {
             row.openConnections += connection.isOpen ? 1 : 0
             byKey[connection.app.key] = row
         }
-        for rule in rules where rule.isAppWide {
+        for rule in rules where rule.isAppWide && rule.isEnabled {
             guard let key = rule.appKey else { continue }
             let app = summary.identities[key] ?? AppIdentity(key: key, name: rule.appName ?? key, path: "")
             byKey[key, default: AppRow(app: app)].rule = rule
